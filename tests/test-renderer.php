@@ -88,8 +88,8 @@ test('renderer: only connected channels, grouped and ordered', function () {
 	assert_contains('Pääkirjasto', $html);
 	assert_contains('Verkkokirjasto', $html);
 	assert_not_contains('Ehdotettu kanava', $html, 'unconnected channel must not render');
-	if (strpos($html, 'ptv-channels__group--servicelocation') > strpos($html, 'ptv-channels__group--eservice')) {
-		throw new RuntimeException('service locations must come before e-services');
+	if (strpos($html, 'ptv-channels__group--eservice') > strpos($html, 'ptv-channels__group--servicelocation')) {
+		throw new RuntimeException('short channel groups must come before service locations');
 	}
 	assert_contains('Gallen-Kallelankatu 12, 28100 PORI', $html);
 	assert_contains('PL 121, 28100 PORI', $html);
@@ -348,4 +348,25 @@ test('renderer: accordion channel types are configurable', function () {
 	assert_contains('<details class="ptv-channel ptv-channel--eservice ptv-channel--collapsible"', $html);
 	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array()), '');
 	assert_not_contains('<details', $html);
+});
+
+test('renderer: channel groups default to short channels first, service locations last', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	$eservice = strpos($html, 'ptv-channels__group--eservice');
+	$location = strpos($html, 'ptv-channels__group--servicelocation');
+	if ($eservice === false || $location === false || $eservice > $location) {
+		throw new RuntimeException('e-services must come before service locations by default');
+	}
+});
+
+test('renderer: channel group order is configurable', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'channelTypeOrder' => array('ServiceLocation', 'EService')), '');
+	if (strpos($html, 'ptv-channels__group--servicelocation') > strpos($html, 'ptv-channels__group--eservice')) {
+		throw new RuntimeException('custom order must put service locations first');
+	}
+	// Types missing from the order still render, after the ordered ones.
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'channelTypeOrder' => array('ServiceLocation')), '');
+	assert_contains('ptv-channels__group--eservice', $html);
 });

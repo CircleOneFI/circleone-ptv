@@ -14,8 +14,13 @@ import {
 	Spinner,
 	Notice,
 	Placeholder,
+	Button,
+	Flex,
+	FlexItem,
 } from '@wordpress/components';
 import { institution } from '@wordpress/icons';
+
+const DEFAULT_ORDER = [ 'EService', 'WebPage', 'TelephoneService', 'PrintableForm', 'ServiceLocation' ];
 
 const CHANNEL_TYPES = [
 	{ value: 'ServiceLocation', label: __( 'Palvelupaikat', 'wp-ptv-blocks' ) },
@@ -135,6 +140,19 @@ export default function Edit( { attributes, setAttributes } ) {
 	};
 	const toggleChannelType = ( type ) => toggleInList( 'channelTypes', type );
 
+	// Ordered group list: configured order first, then any type left out.
+	const order = [ ...new Set( [ ...( attributes.channelTypeOrder || [] ), ...DEFAULT_ORDER ] ) ].filter( ( t ) => DEFAULT_ORDER.includes( t ) );
+	const moveType = ( index, delta ) => {
+		const next = [ ...order ];
+		const target = index + delta;
+		if ( target < 0 || target >= next.length ) {
+			return;
+		}
+		[ next[ index ], next[ target ] ] = [ next[ target ], next[ index ] ];
+		setAttributes( { channelTypeOrder: next } );
+	};
+	const labelOf = ( type ) => ( CHANNEL_TYPES.find( ( t ) => t.value === type ) || {} ).label || type;
+
 	return (
 		<>
 			<InspectorControls>
@@ -196,6 +214,18 @@ export default function Edit( { attributes, setAttributes } ) {
 									onChange={ toggleChannelType( type.value ) }
 									__nextHasNoMarginBottom
 								/>
+							) ) }
+							<p className="description" style={ { marginTop: '12px' } }>
+								{ __( 'Ryhmien järjestys:', 'wp-ptv-blocks' ) }
+							</p>
+							{ order.map( ( type, index ) => (
+								<Flex key={ 'order-' + type } justify="space-between" style={ { marginBottom: '4px' } }>
+									<FlexItem>{ index + 1 }. { labelOf( type ) }</FlexItem>
+									<FlexItem>
+										<Button size="small" variant="tertiary" disabled={ index === 0 } onClick={ () => moveType( index, -1 ) } label={ __( 'Siirrä ylös', 'wp-ptv-blocks' ) }>▲</Button>
+										<Button size="small" variant="tertiary" disabled={ index === order.length - 1 } onClick={ () => moveType( index, 1 ) } label={ __( 'Siirrä alas', 'wp-ptv-blocks' ) }>▼</Button>
+									</FlexItem>
+								</Flex>
 							) ) }
 							<p className="description" style={ { marginTop: '12px' } }>
 								{ __( 'Näytä haitarina (avattava otsikko, ei JavaScriptiä):', 'wp-ptv-blocks' ) }

@@ -19,7 +19,8 @@ if (! defined('ABSPATH')) {
 
 final class Ptv_Renderer
 {
-	public const CHANNEL_ORDER = array('ServiceLocation', 'EService', 'WebPage', 'TelephoneService', 'PrintableForm');
+	/** Default group order: short channels first, service locations (often dozens) last. */
+	public const CHANNEL_ORDER = array('EService', 'WebPage', 'TelephoneService', 'PrintableForm', 'ServiceLocation');
 
 	public static function default_attributes(): array
 	{
@@ -35,6 +36,7 @@ final class Ptv_Renderer
 			'showLegislation'      => false,
 			'showChannels'         => true,
 			'channelTypes'         => self::CHANNEL_ORDER,
+			'channelTypeOrder'     => self::CHANNEL_ORDER,
 			'showServiceHours'     => true,
 			'showChannelDescription' => false,
 			'showOrganization'     => false,
@@ -354,7 +356,12 @@ final class Ptv_Renderer
 	private static function channels_section(array $connections, array $atts, string $lang, int $h): string
 	{
 		$allowed = (array) $atts['channelTypes'];
-		$groups  = array_fill_keys(self::CHANNEL_ORDER, array());
+		// Configured order first, then any type the configuration left out, in default order.
+		$order   = array_values(array_unique(array_merge(
+			array_intersect((array) $atts['channelTypeOrder'], self::CHANNEL_ORDER),
+			self::CHANNEL_ORDER
+		)));
+		$groups  = array_fill_keys($order, array());
 
 		foreach ($connections as $connection) {
 			if (! is_array($connection) || empty($connection['serviceChannelContentId'])) {

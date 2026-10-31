@@ -21,7 +21,11 @@
 		"showChannels": { "type": "boolean", "default": true },
 		"channelTypes": {
 			"type": "array",
-			"default": [ "ServiceLocation", "EService", "WebPage", "TelephoneService", "PrintableForm" ]
+			"default": [ "EService", "WebPage", "TelephoneService", "PrintableForm", "ServiceLocation" ]
+		},
+		"channelTypeOrder": {
+			"type": "array",
+			"default": [ "EService", "WebPage", "TelephoneService", "PrintableForm", "ServiceLocation" ]
 		},
 		"showServiceHours": { "type": "boolean", "default": true },
 		"showChannelDescription": { "type": "boolean", "default": false },
