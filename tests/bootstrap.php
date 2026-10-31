@@ -33,6 +33,10 @@ function wp_json_encode($data, $flags = 0) { return json_encode($data, $flags); 
 function wp_slash($v) { return $v; }
 function str_starts_with_polyfill() {}
 function add_query_arg($args, $url) { return $url . '?' . http_build_query($args); }
+function wp_kses($html, $allowed) { return strip_tags((string) $html, '<' . implode('><', array_keys($allowed)) . '>'); }
+function apply_filters($hook, $value, ...$args) { return $GLOBALS['ptv_test_filters'][$hook] ?? $value; }
+$GLOBALS['ptv_test_filters'] = array();
+$GLOBALS['ptv_test_mt'] = array(); // post_type => content_id => mt
 
 class WP_Error
 {
@@ -80,6 +84,15 @@ final class Ptv_Store
 	public static function get_by_content_id(string $type, string $id): ?array
 	{
 		return $GLOBALS['ptv_test_store'][$type][$id] ?? null;
+	}
+	public static function put_mt(string $type, string $id, array $mt): void
+	{
+		$GLOBALS['ptv_test_mt'][$type][$id] = $mt;
+	}
+	public static function get_entity(string $type, string $id): ?array
+	{
+		$data = self::get_by_content_id($type, $id);
+		return $data ? array('post_id' => self::find_post_id($type, $id), 'data' => $data, 'mt' => $GLOBALS['ptv_test_mt'][$type][$id] ?? array()) : null;
 	}
 	public static function set_connections_for(string $service_id, array $connections): void
 	{

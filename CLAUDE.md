@@ -8,7 +8,8 @@ WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services
 - General description (pohjakuvaus) text is shown first, the service's own text supplements it.
 - Connection (liitos) service hours and contacts override the channel's own when present.
 - Formatted text fields are Markdown without images or links. `Ptv_Markdown` renders them and escapes everything else.
-- Full sync only (no incremental): the API offers `publishedAtOrAfter` and `archived` endpoints, but a full run is small and avoids missing channel changes from other organizations.
+- Incremental sync twice a day plus a full sync weekly (ADR-0002). Connections are always fetched in full because the archive endpoint does not identify them.
+- Missing site languages are machine translated through Polylang Pro's DeepL client at sync time (ADR-0003). Translations live in post meta `_ptv_mt` as HTML keyed by language with per-field source hashes; `Ptv_Lang::pick_version()` prefers PTV's own versions. Keep DeepL usage low: default scope is services used in blocks, default budget 50 000 characters per run, `wp ptv translate --dry-run` shows the queue.
 
 ## API quirks found in production (2026-10-31)
 

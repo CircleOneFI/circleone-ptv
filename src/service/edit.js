@@ -24,16 +24,6 @@ const CHANNEL_TYPES = [
 	{ value: 'PrintableForm', label: __( 'Tulostettavat lomakkeet', 'wp-ptv-blocks' ) },
 ];
 
-const LANGUAGES = [
-	{ value: '', label: __( 'Sivun kieli (automaattinen)', 'wp-ptv-blocks' ) },
-	{ value: 'fi', label: 'suomi' },
-	{ value: 'sv', label: 'svenska' },
-	{ value: 'en', label: 'English' },
-	{ value: 'se', label: 'davvisámegiella' },
-	{ value: 'smn', label: 'anarâškielâ' },
-	{ value: 'sms', label: 'nuõrttsääʹmǩiõll' },
-];
-
 /**
  * Search synced PTV services through the core REST endpoint of the hidden CPT.
  */
@@ -162,14 +152,9 @@ export default function Edit( { attributes, setAttributes } ) {
 							{ error }
 						</Notice>
 					) }
-					<SelectControl
-						label={ __( 'Kieli', 'wp-ptv-blocks' ) }
-						value={ attributes.language }
-						options={ LANGUAGES }
-						onChange={ ( value ) => setAttributes( { language: value } ) }
-						__nextHasNoMarginBottom
-						__next40pxDefaultSize
-					/>
+					<p className="description">
+						{ __( 'Kieli seuraa sivun kieltä (Polylang) tai sivuston kieltä. Puuttuvat kieliversiot konekäännetään synkronoinnissa, jos Polylang Pron konekäännös on käytössä.', 'wp-ptv-blocks' ) }
+					</p>
 				</PanelBody>
 
 				<PanelBody title={ __( 'Palvelun tiedot', 'wp-ptv-blocks' ) } initialOpen={ false }>

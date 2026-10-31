@@ -8,7 +8,8 @@
  * Requires PHP:      8.1
  * Author:            CircleOne
  * Author URI:        https://circleone.fi/
- * License:           GPL-2.0-or-later
+ * License:           CircleOne Source Available License 1.0
+ * License URI:       https://github.com/teemujonkkari/wp-ptv-blocks/blob/main/LICENSE
  * Text Domain:       wp-ptv-blocks
  * Update URI:        false
  *
@@ -31,6 +32,7 @@ require_once PTV_BLOCKS_DIR . '/includes/class-ptv-sync.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-lang.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-markdown.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-hours.php';
+require_once PTV_BLOCKS_DIR . '/includes/class-ptv-translator.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-renderer.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-admin.php';
 

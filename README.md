@@ -4,10 +4,11 @@ WordPress-lisäosa, joka hakee Suomi.fi-palvelutietovarannon (PTV, rajapintavers
 
 ## Miten se toimii
 
-1. **Synkronointi** (`Ptv_Sync`) hakee asetuksissa annettujen organisaatioiden ja/tai palvelukokonaisuuden julkaistut palvelut, niiden liitokset, liitetyt asiointikanavat ja pohjakuvaukset PTV:n OUT-rajapinnasta ja tallentaa ne piilotettuihin sisältötyyppeihin (`ptv_service`, `ptv_channel`, `ptv_gd`). Ajo on tilakone, joka jatkuu WP-Cronissa, jos se ei ehdi valmistua yhdellä pyynnöllä. Sivuston renderöinti ei koskaan kutsu rajapintaa.
-2. **Lohko** `ptv/service` renderöidään palvelimella (`render.php`). Sisällöntuottaja valitsee palvelun hakukentästä. Kieli valitaan sivun lokaalin mukaan (fi/sv/en, Polylang- ja WPML-yhteensopiva) tai pakotetaan lohkon asetuksista.
+1. **Synkronointi** (`Ptv_Sync`) hakee asetuksissa annettujen organisaatioiden ja/tai palvelukokonaisuuden julkaistut palvelut, niiden liitokset, liitetyt asiointikanavat ja pohjakuvaukset PTV:n OUT-rajapinnasta ja tallentaa ne piilotettuihin sisältötyyppeihin (`ptv_service`, `ptv_channel`, `ptv_gd`). Inkrementaalinen ajo (vain muuttunut ja arkistoitu sisältö) tehdään kahdesti vuorokaudessa ja täysi ajo kerran viikossa. Ajo on tilakone, joka jatkuu WP-Cronissa, jos se ei ehdi valmistua yhdellä pyynnöllä. Sivuston renderöinti ei koskaan kutsu rajapintaa. Jos ajo epäonnistuu, vanha sisältö pysyy käytössä ja ylläpitäjä saa sähköpostin.
+2. **Lohko** `ptv/service` renderöidään palvelimella (`render.php`). Sisällöntuottaja valitsee palvelun hakukentästä. Kieli seuraa sivun kieltä (Polylang) tai sivuston kieltä; varakielenä sivuston oletuskieli ja suomi.
+3. **Konekäännös**: jos Polylang Pron konekäännös (DeepL) on päällä, synkronointi kääntää puuttuvat kieliversiot niille Polylangin kielille, joita PTV:ssä ei ole (esimerkiksi ukraina). Vain muuttuneet tekstit lähetetään, PTV:n oma kieliversio voittaa aina, ja oletuksena käännetään vain lohkoissa käytetyt palvelut. Merkkibudjetti per ajo rajoittaa kulutusta. Konekäännetty sisältö merkitään lukijalle; merkinnän voi piilottaa suodattimella `ptv_show_machine_translation_notice`.
 
-PTV:n käsittelysäännöt on toteutettu `Ptv_Renderer`-luokassa: pohjakuvauksen tekstit näytetään osana palvelua, liitoksen palveluajat ja yhteystiedot ylikirjoittavat kanavan omat, ja vain palveluun liitetyt kanavat näytetään.
+PTV:n käsittelysäännöt on toteutettu `Ptv_Renderer`-luokassa: pohjakuvauksen tekstit näytetään osana palvelua, liitoksen palveluajat ja yhteystiedot ylikirjoittavat kanavan omat, ja vain palveluun liitetyt kanavat näytetään. Päätökset ja perustelut ovat `docs/adr/`-hakemistossa ja termit `GLOSSARY.md`:ssä.
 
 ## Käyttöönotto
 
@@ -29,7 +30,13 @@ php tests/run.php    # PHP-testit ilman riippuvuuksia
 
 Kehityssivusto on Local-sovelluksen sivusto **PTV** (`http://ptv.local`, polku `~/Wordpress/ptv`). Lisäosa on symlinkattu sen `wp-content/plugins`-hakemistoon. WP-CLI ajetaan Localin omilla binääreillä: `scripts/local-wp.sh plugin list`, `scripts/local-wp.sh ptv sync`. Vaihtoehtoisesti `npm run env:start` käynnistää wp-env-ympäristön Dockerissa.
 
-WP-CLI: `wp ptv sync`, `wp ptv status`, `wp ptv ping`, `wp ptv postal-codes`.
+WP-CLI: `wp ptv sync [--incremental]`, `wp ptv status`, `wp ptv ping`, `wp ptv postal-codes`, `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=20000] [--dry-run]`.
+
+Seravolla WP-Cron toimii sellaisenaan. Vaihtoehtoisesti synkronoinnin voi ajaa palvelimen cronista: `0 6,18 * * * /usr/local/bin/wp ptv sync --incremental` ja `0 3 * * 0 /usr/local/bin/wp ptv sync`.
+
+## Lisenssi
+
+Lähdekoodi on luettavissa ja käytettävissä arviointiin ja kehitykseen. Tuotantokäyttö millä tahansa sivustolla, kunnat mukaan lukien, vaatii CircleOnen lisenssin. Katso `LICENSE`.
 
 ## Rajapinta
 

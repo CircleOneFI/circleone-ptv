@@ -5,6 +5,8 @@ function ptv_fixture(): array
 {
 	$GLOBALS['ptv_test_store'] = array();
 	$GLOBALS['ptv_test_connections'] = array();
+	$GLOBALS['ptv_test_mt'] = array();
+	$GLOBALS['ptv_test_locale'] = 'fi';
 	$GLOBALS['ptv_test_options']['ptv_postal_codes'] = array('28100' => array('fi' => 'PORI', 'sv' => 'BJÖRNEBORG'));
 
 	$service = array(
@@ -128,7 +130,9 @@ test('renderer: channel type filter and toggles', function () {
 
 test('renderer: language switch with fallback', function () {
 	$f = ptv_fixture();
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'language' => 'sv'), '');
+	$GLOBALS['ptv_test_locale'] = 'sv_SE';
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	$GLOBALS['ptv_test_locale'] = 'fi';
 	assert_contains('Bibliotekets kundtjänst', $html);
 	assert_contains('Servicekanaler', $html);
 	assert_contains('Pääkirjasto', $html, 'channel without sv falls back to fi name');
@@ -151,4 +155,47 @@ test('renderer: summary duplicated at start of description is dropped', function
 	assert_same('Tiivistelmä. Jatkuu samalla rivillä.', Ptv_Renderer::strip_leading_summary('Tiivistelmä. Jatkuu samalla rivillä.', 'Tiivistelmä.'), 'same paragraph is kept');
 	assert_same('Muu teksti.', Ptv_Renderer::strip_leading_summary('Muu teksti.', 'Tiivistelmä.'));
 	assert_same(null, Ptv_Renderer::strip_leading_summary(null, 'x'));
+});
+
+test('renderer: machine translated version is used for uk with notice and sanitised HTML', function () {
+	$f = ptv_fixture();
+	Ptv_Store::put_mt(Ptv_Store::CPT_SERVICE, $f['service']['contentId'], array('uk' => array('fields' => array(
+		'name' => 'Обслуговування бібліотеки',
+		'summary' => 'Позичайте.',
+		'description' => '<p>Власний <strong>опис</strong>.</p><script>alert(1)</script>',
+		'legislationLinks' => array(),
+	))));
+	$GLOBALS['ptv_test_locale'] = 'uk';
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	$GLOBALS['ptv_test_locale'] = 'fi';
+	assert_contains('Обслуговування бібліотеки', $html);
+	assert_contains('<strong>опис</strong>', $html);
+	assert_not_contains('<script>', $html);
+	assert_contains('ptv-service__machine-notice', $html);
+	assert_contains('Pohjakuvauksen kuvaus.', $html, 'GD without uk MT falls back to Finnish markdown');
+	assert_contains('lang="uk"', $html);
+});
+
+test('renderer: machine translation notice can be filtered off', function () {
+	$f = ptv_fixture();
+	Ptv_Store::put_mt(Ptv_Store::CPT_SERVICE, $f['service']['contentId'], array('uk' => array('fields' => array('name' => 'X'))));
+	$GLOBALS['ptv_test_filters']['ptv_show_machine_translation_notice'] = false;
+	$GLOBALS['ptv_test_locale'] = 'uk';
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	$GLOBALS['ptv_test_locale'] = 'fi';
+	unset($GLOBALS['ptv_test_filters']['ptv_show_machine_translation_notice']);
+	assert_not_contains('ptv-service__machine-notice', $html);
+});
+
+test('renderer: permit extra fields are shown', function () {
+	$f = ptv_fixture();
+	$svc = $f['service'];
+	$svc['serviceType'] = 'PermitOrOtherObligation';
+	$svc['languageVersions']['fi']['processingTimeAdditionalInformation'] = 'Noin kaksi viikkoa.';
+	$svc['languageVersions']['fi']['deadlineAdditionalInformation'] = 'Hae 30 päivää ennen.';
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId']), '');
+	assert_contains('<h3 class="ptv-service__heading">Käsittelyaika</h3><p>Noin kaksi viikkoa.</p>', $html);
+	assert_contains('Määräaika', $html);
+	assert_not_contains('Voimassaoloaika', $html, 'empty field renders nothing');
 });

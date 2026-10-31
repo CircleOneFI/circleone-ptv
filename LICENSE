@@ -1,0 +1,66 @@
+CircleOne Source Available License 1.0
+
+Copyright (c) 2026 CircleOne Oy (https://circleone.fi/)
+
+Tämä lisenssi on saatavilla myös suomeksi alla. Ristiriitatilanteessa
+suomenkielinen versio on ensisijainen. / An English summary follows the
+Finnish text; in case of conflict the Finnish text prevails.
+
+1. Määritelmät
+
+"Ohjelmisto" tarkoittaa tätä WordPress-lisäosaa (wp-ptv-blocks) lähdekoodeineen,
+dokumentaatioineen ja käännöksineen.
+
+"Tuotantokäyttö" tarkoittaa Ohjelmiston käyttöä millä tahansa verkkosivustolla,
+joka on muiden kuin Ohjelmistoa kehittävien tai arvioivien henkilöiden
+saatavilla, riippumatta siitä, onko sivuston ylläpitäjä yritys, kunta,
+kuntayhtymä, hyvinvointialue, valtion virasto, yhdistys tai yksityishenkilö.
+
+2. Sallittu käyttö ilman erillistä lisenssiä
+
+Saat kopioida, lukea, muokata ja ajaa Ohjelmistoa sekä jakaa muutoksiasi
+seuraaviin tarkoituksiin ilman erillistä lisenssiä:
+
+  a) Ohjelmiston arviointi ja testaus kehitys- tai testiympäristössä.
+  b) Ohjelmiston kehittäminen, virheiden korjaaminen ja parannusehdotusten
+     tekeminen CircleOnelle.
+  c) Opetus ja tutkimus.
+
+3. Tuotantokäyttö edellyttää lisenssiä
+
+Tuotantokäyttö edellyttää CircleOnen kirjallisesti myöntämää lisenssiä.
+Lisenssin voi hankkia osoitteesta https://circleone.fi/. Tuotantokäyttö ilman
+lisenssiä on kielletty.
+
+4. Jakelu
+
+Saat jakaa Ohjelmistoa ja sen muunnelmia edelleen vain tämän lisenssin
+ehdoin ja tämä lisenssiteksti sekä tekijänoikeusmerkintä mukana. Et saa
+poistaa tai kiertää Ohjelmiston lisenssin tarkistukseen tai päivitysten
+hakuun liittyviä toimintoja.
+
+5. Kolmannen osapuolen osat
+
+Ohjelmisto käyttää WordPressin ja @wordpress-pakettien GPL-lisensoituja
+rajapintoja ja kirjastoja. Niiden omat lisenssiehdot säilyvät voimassa
+niiden osalta. Tämä lisenssi koskee CircleOnen kirjoittamaa koodia.
+
+6. Takuun ja vastuun rajoitus
+
+OHJELMISTO TOIMITETAAN "SELLAISENAAN" ILMAN MINKÄÄNLAISTA TAKUUTA. CIRCLEONE
+EI VASTAA MISTÄÄN OHJELMISTON KÄYTÖSTÄ AIHEUTUVASTA VAHINGOSTA SIINÄ MÄÄRIN
+KUIN PAKOTTAVA LAINSÄÄDÄNTÖ SALLII.
+
+----------------------------------------------------------------------
+
+English summary (non-binding)
+
+You may read, copy, modify and run this software for evaluation, development,
+teaching and research without a separate licence. Production use on any
+website that is available to people other than those developing or
+evaluating the software, including use by municipalities and other public
+sector organisations, requires a licence from CircleOne Oy
+(https://circleone.fi/). Redistribution is allowed only under these same
+terms with this notice intact. WordPress and @wordpress package components
+remain under their own GPL licences. The software is provided as is,
+without warranty.

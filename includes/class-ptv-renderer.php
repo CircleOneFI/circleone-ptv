@@ -25,7 +25,6 @@ final class Ptv_Renderer
 	{
 		return array(
 			'serviceId'            => '',
-			'language'             => '',
 			'showTitle'            => true,
 			'headingLevel'         => 2,
 			'showSummary'          => true,
@@ -48,35 +47,46 @@ final class Ptv_Renderer
 	public static function render(array $attributes, string $wrapper_attributes = ''): string
 	{
 		$atts = array_merge(self::default_attributes(), $attributes);
-		$lang = Ptv_Lang::resolve((string) $atts['language']);
+		$lang = Ptv_Lang::resolve();
 
 		if (empty($atts['serviceId'])) {
 			return self::notice(Ptv_Lang::label('no_service_selected', $lang), $wrapper_attributes);
 		}
 
-		$post_id = Ptv_Store::find_post_id(Ptv_Store::CPT_SERVICE, (string) $atts['serviceId']);
-		$service = $post_id ? Ptv_Store::get_data($post_id) : null;
-		if (! $service) {
+		$entity = Ptv_Store::get_entity(Ptv_Store::CPT_SERVICE, (string) $atts['serviceId']);
+		if (! $entity) {
 			return self::notice(Ptv_Lang::label('service_not_found', $lang), $wrapper_attributes);
 		}
+		$service = $entity['data'];
 
 		$gd = null;
 		if (! empty($service['generalDescriptionContentId'])) {
-			$gd = Ptv_Store::get_by_content_id(Ptv_Store::CPT_GD, (string) $service['generalDescriptionContentId']);
+			$gd = Ptv_Store::get_entity(Ptv_Store::CPT_GD, (string) $service['generalDescriptionContentId']);
 		}
-		$connections = Ptv_Store::get_connections($post_id);
+		$connections = Ptv_Store::get_connections($entity['post_id']);
 
-		$html = self::render_service($service, $gd, $connections, $atts, $lang);
+		$html = self::render_service($service, $gd ? $gd['data'] : null, $connections, $atts, $lang, $entity['mt'], $gd ? $gd['mt'] : array());
 		return '<div ' . $wrapper_attributes . '>' . $html . '</div>';
 	}
 
-	public static function render_service(array $service, ?array $gd, array $connections, array $atts, string $lang): string
+	/**
+	 * @param array $service_mt Machine translations of the service (lang => entry).
+	 * @param array $gd_mt      Machine translations of the general description.
+	 */
+	public static function render_service(array $service, ?array $gd, array $connections, array $atts, string $lang, array $service_mt = array(), array $gd_mt = array()): string
 	{
-		$sv   = Ptv_Lang::pick_version($service['languageVersions'] ?? null, $lang) ?? array();
-		$gv   = $gd ? (Ptv_Lang::pick_version($gd['languageVersions'] ?? null, $lang) ?? array()) : array();
+		$sv   = Ptv_Lang::pick_version($service['languageVersions'] ?? null, $lang, $service_mt) ?? array();
+		$gv   = $gd ? (Ptv_Lang::pick_version($gd['languageVersions'] ?? null, $lang, $gd_mt) ?? array()) : array();
 		$h    = max(1, min(6, (int) $atts['headingLevel']));
 		$sub  = min(6, $h + 1);
 		$out  = '';
+
+		if (! empty($sv['_machine']) || ! empty($gv['_machine'])) {
+			/** Hide the machine translation notice with add_filter('ptv_show_machine_translation_notice', '__return_false'). */
+			if (apply_filters('ptv_show_machine_translation_notice', true, $service, $lang)) {
+				$out .= '<p class="ptv-service__machine-notice ptv-muted">' . esc_html(Ptv_Lang::label('machine_translated', $lang)) . '</p>';
+			}
+		}
 
 		$name = (string) ($sv['name'] ?? $gv['name'] ?? '');
 		if ($atts['showTitle'] && $name !== '') {
@@ -89,13 +99,19 @@ final class Ptv_Renderer
 
 		if ($atts['showDescription']) {
 			$description = self::strip_leading_summary($sv['description'] ?? null, $atts['showSummary'] ? ($sv['summary'] ?? null) : null);
-			$out .= self::text_section('description', array($gv['description'] ?? null, $description), $lang, $sub, false);
+			$out .= self::text_section('description', array(array($gv['description'] ?? null, $gv), array($description, $sv)), $lang, $sub, false);
 		}
 		if ($atts['showUserInstructions']) {
-			$out .= self::text_section('user_instructions', array($gv['userInstructions'] ?? null, $sv['userInstructions'] ?? null), $lang, $sub, true);
+			$out .= self::text_section('user_instructions', array(array($gv['userInstructions'] ?? null, $gv), array($sv['userInstructions'] ?? null, $sv)), $lang, $sub, true);
 		}
 		if ($atts['showConditions']) {
-			$out .= self::text_section('conditions', array($gv['conditions'] ?? null, $sv['conditions'] ?? null), $lang, $sub, true);
+			$out .= self::text_section('conditions', array(array($gv['conditions'] ?? null, $gv), array($sv['conditions'] ?? null, $sv)), $lang, $sub, true);
+		}
+		// Permit and professional qualification services carry three extra text fields.
+		foreach (array('processing_time' => 'processingTimeAdditionalInformation', 'deadline' => 'deadlineAdditionalInformation', 'validity_time' => 'validityTimeAdditionalInformation') as $label_key => $field) {
+			if ($atts['showConditions']) {
+				$out .= self::text_section($label_key, array(array($sv[$field] ?? null, $sv)), $lang, $sub, true);
+			}
 		}
 		if ($atts['showCharge']) {
 			$out .= self::charge_section($service, $gd, $sv, $gv, $lang, $sub);
@@ -104,7 +120,7 @@ final class Ptv_Renderer
 			$out .= self::legislation_section(array_merge((array) ($gv['legislationLinks'] ?? array()), (array) ($sv['legislationLinks'] ?? array())), $lang, $sub);
 		}
 		if ($atts['showDescription'] && ! empty($gv['backgroundDescription'])) {
-			$out .= self::text_section('background', array($gv['backgroundDescription']), $lang, $sub, true);
+			$out .= self::text_section('background', array(array($gv['backgroundDescription'], $gv)), $lang, $sub, true);
 		}
 
 		if ($atts['showChannels'] && $connections) {
@@ -143,16 +159,34 @@ final class Ptv_Renderer
 		return $description;
 	}
 
+	/** HTML allowed in machine translated rich text (output of Ptv_Markdown, translated). */
+	public const ALLOWED_HTML = array(
+		'p' => array(), 'br' => array(), 'strong' => array(), 'em' => array(), 'ul' => array(), 'ol' => array(), 'li' => array(),
+		'h3' => array(), 'h4' => array(), 'h5' => array(), 'h6' => array(),
+	);
+
 	/**
-	 * @param array<int, string|null> $texts GD text first, service text second.
+	 * Rich text to HTML: Markdown for PTV versions, sanitised HTML for machine translations.
+	 */
+	public static function rich(?string $text, array $version): string
+	{
+		if (! is_string($text) || trim($text) === '') {
+			return '';
+		}
+		if (! empty($version['_machine'])) {
+			return wp_kses($text, self::ALLOWED_HTML);
+		}
+		return Ptv_Markdown::to_html($text);
+	}
+
+	/**
+	 * @param array<int, array{0: string|null, 1: array}> $texts [text, version] pairs, GD first, service second.
 	 */
 	private static function text_section(string $label_key, array $texts, string $lang, int $h, bool $with_heading): string
 	{
 		$html = '';
-		foreach ($texts as $text) {
-			if (is_string($text) && trim($text) !== '') {
-				$html .= Ptv_Markdown::to_html($text);
-			}
+		foreach ($texts as [$text, $version]) {
+			$html .= self::rich($text, $version);
 		}
 		if ($html === '') {
 			return '';
@@ -164,12 +198,7 @@ final class Ptv_Renderer
 	private static function charge_section(array $service, ?array $gd, array $sv, array $gv, string $lang, int $h): string
 	{
 		$type = $service['chargeType'] ?? ($gd['chargeType'] ?? null);
-		$info = '';
-		foreach (array($gv['chargeTypeAdditionalInformation'] ?? null, $sv['chargeTypeAdditionalInformation'] ?? null) as $text) {
-			if (is_string($text) && trim($text) !== '') {
-				$info .= Ptv_Markdown::to_html($text);
-			}
-		}
+		$info = self::rich($gv['chargeTypeAdditionalInformation'] ?? null, $gv) . self::rich($sv['chargeTypeAdditionalInformation'] ?? null, $sv);
 		if (! $type && $info === '') {
 			return '';
 		}
@@ -212,15 +241,16 @@ final class Ptv_Renderer
 			if (! is_array($connection) || empty($connection['serviceChannelContentId'])) {
 				continue;
 			}
-			$channel = Ptv_Store::get_by_content_id(Ptv_Store::CPT_CHANNEL, (string) $connection['serviceChannelContentId']);
-			if (! $channel) {
+			$entity = Ptv_Store::get_entity(Ptv_Store::CPT_CHANNEL, (string) $connection['serviceChannelContentId']);
+			if (! $entity) {
 				continue;
 			}
-			$type = (string) ($channel['serviceChannelType'] ?? '');
+			$channel = $entity['data'];
+			$type    = (string) ($channel['serviceChannelType'] ?? '');
 			if (! isset($groups[$type]) || ! in_array($type, $allowed, true)) {
 				continue;
 			}
-			$groups[$type][] = array('channel' => $channel, 'connection' => $connection);
+			$groups[$type][] = array('channel' => $channel, 'connection' => $connection, 'mt' => $entity['mt']);
 		}
 
 		$out = '';
@@ -228,11 +258,11 @@ final class Ptv_Renderer
 			if (! $entries) {
 				continue;
 			}
-			usort($entries, static fn($a, $b) => strcasecmp(self::channel_name($a['channel'], $lang), self::channel_name($b['channel'], $lang)));
+			usort($entries, static fn($a, $b) => strcasecmp(self::channel_name($a['channel'], $lang, $a['mt']), self::channel_name($b['channel'], $lang, $b['mt'])));
 			$out .= '<div class="ptv-channels__group ptv-channels__group--' . esc_attr(strtolower($type)) . '">';
 			$out .= sprintf('<h%1$d class="ptv-channels__type">%2$s</h%1$d>', min(6, $h + 1), esc_html(Ptv_Lang::label('channel_' . $type, $lang)));
 			foreach ($entries as $entry) {
-				$out .= self::render_channel($entry['channel'], $entry['connection'], $atts, $lang, min(6, $h + 2));
+				$out .= self::render_channel($entry['channel'], $entry['connection'], $atts, $lang, min(6, $h + 2), $entry['mt']);
 			}
 			$out .= '</div>';
 		}
@@ -246,32 +276,32 @@ final class Ptv_Renderer
 
 	/* ------------------------------------------------------------ channels */
 
-	public static function channel_name(array $channel, string $lang): string
+	public static function channel_name(array $channel, string $lang, array $mt = array()): string
 	{
-		$v = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang) ?? array();
+		$v = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang, $mt) ?? array();
 		if (! empty($v['isAlternativeNamePrimary']) && ! empty($v['alternativeName'])) {
 			return (string) $v['alternativeName'];
 		}
 		return (string) ($v['name'] ?? '');
 	}
 
-	public static function render_channel(array $channel, array $connection, array $atts, string $lang, int $h): string
+	public static function render_channel(array $channel, array $connection, array $atts, string $lang, int $h, array $mt = array()): string
 	{
 		$type = (string) ($channel['serviceChannelType'] ?? '');
-		$cv   = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang) ?? array();
+		$cv   = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang, $mt) ?? array();
 		$xv   = Ptv_Lang::pick_version($connection['languageVersions'] ?? null, $lang) ?? array();
-		$name = self::channel_name($channel, $lang);
+		$name = self::channel_name($channel, $lang, $mt);
 
 		$body = '';
 
 		// Connection description supplements the channel.
 		if (! empty($xv['description'])) {
-			$body .= '<div class="ptv-channel__connection-description">' . Ptv_Markdown::to_html((string) $xv['description']) . '</div>';
+			$body .= '<div class="ptv-channel__connection-description">' . self::rich((string) $xv['description'], $xv) . '</div>';
 		}
 		if ($atts['showChannelDescription']) {
 			$text = $cv['description'] ?? $cv['summary'] ?? '';
 			if (is_string($text) && $text !== '') {
-				$body .= '<div class="ptv-channel__description">' . Ptv_Markdown::to_html($text) . '</div>';
+				$body .= '<div class="ptv-channel__description">' . self::rich($text, $cv) . '</div>';
 			}
 		} elseif (! empty($cv['summary'])) {
 			$body .= '<p class="ptv-channel__summary">' . esc_html((string) $cv['summary']) . '</p>';
@@ -335,7 +365,7 @@ final class Ptv_Renderer
 			};
 			$body .= '<div class="ptv-channel__charge">'
 				. ($line !== '' ? '<p>' . esc_html($line) . '</p>' : '')
-				. (is_string($charge_info) && $charge_info !== '' ? Ptv_Markdown::to_html($charge_info) : '')
+				. (is_string($charge_info) ? self::rich($charge_info, $xv) : '')
 				. '</div>';
 		}
 

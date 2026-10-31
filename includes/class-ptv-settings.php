@@ -33,6 +33,10 @@ final class Ptv_Settings
 			'service_collection_id' => '',
 			'default_language'      => 'fi',
 			'sync_enabled'          => true,
+			'notify_email'          => '',
+			'translation_enabled'   => true,
+			'translation_scope'     => 'used', // used | all
+			'translation_char_budget' => 50000,
 		);
 	}
 
@@ -98,5 +102,11 @@ final class Ptv_Settings
 	public static function is_uuid(string $value): bool
 	{
 		return (bool) preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $value);
+	}
+
+	public static function notify_email(): string
+	{
+		$email = trim((string) self::get('notify_email'));
+		return $email !== '' ? $email : (string) get_option('admin_email');
 	}
 }

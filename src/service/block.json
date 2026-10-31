@@ -10,7 +10,6 @@
 	"keywords": [ "ptv", "palvelu", "palvelutietovaranto", "suomi.fi" ],
 	"attributes": {
 		"serviceId": { "type": "string", "default": "" },
-		"language": { "type": "string", "default": "" },
 		"showTitle": { "type": "boolean", "default": true },
 		"headingLevel": { "type": "number", "default": 2 },
 		"showSummary": { "type": "boolean", "default": true },

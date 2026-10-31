@@ -3,7 +3,7 @@
 	"version": "0.1.0",
 	"description": "WordPress plugin: syncs Suomi.fi Palvelutietovaranto (PTV v12) services locally and provides a Gutenberg block for showing a service with its channels.",
 	"author": "Teemu Jonkkari / CircleOne",
-	"license": "GPL-2.0-or-later",
+	"license": "SEE LICENSE IN LICENSE",
 	"private": true,
 	"keywords": [
 		"wordpress",

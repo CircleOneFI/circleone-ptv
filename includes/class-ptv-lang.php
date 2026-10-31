@@ -3,8 +3,12 @@
 /**
  * Language resolution and UI labels for rendered PTV content.
  *
- * Labels follow the language of the content being shown, not the admin
- * locale, so a Swedish service page gets Swedish labels.
+ * The content language follows the page: Polylang's current language when
+ * Polylang is active, otherwise the site locale. PTV has human written
+ * language versions for fi, sv, en, se, smn and sms; other site languages
+ * (for example uk) are served from machine translations stored by
+ * Ptv_Translator. Fallback order: page language, site default language,
+ * Finnish, then any PTV language.
  *
  * @package WpPtvBlocks
  */
@@ -15,49 +19,108 @@ if (! defined('ABSPATH')) {
 
 final class Ptv_Lang
 {
+	/** Languages that PTV itself can contain. */
+	public const PTV_LANGUAGES = array('fi', 'sv', 'en', 'se', 'smn', 'sms');
+
+	/** Languages with built-in UI labels. Others are machine translated once and cached. */
+	public const BUILTIN_LABEL_LANGUAGES = array('fi', 'sv', 'en');
+
 	/**
-	 * Resolve the content language: explicit attribute, else current locale,
-	 * else plugin default. Returns a PTV language key.
+	 * Language of the page being rendered, as a short slug (fi, sv, en, uk, ...).
 	 */
-	public static function resolve(string $requested = ''): string
+	public static function resolve(): string
 	{
-		if ($requested !== '' && in_array($requested, Ptv_Settings::LANGUAGES, true)) {
-			return $requested;
+		if (function_exists('pll_current_language')) {
+			$slug = (string) pll_current_language('slug');
+			if ($slug !== '') {
+				return self::normalize($slug);
+			}
 		}
-		$locale = function_exists('determine_locale') ? determine_locale() : get_locale();
-		$short  = strtolower(substr((string) $locale, 0, 2));
-		if (in_array($short, array('fi', 'sv', 'en'), true)) {
-			return $short;
-		}
-		if (str_starts_with(strtolower((string) $locale), 'se')) {
-			return 'se';
-		}
-		$default = (string) Ptv_Settings::get('default_language');
-		return in_array($default, Ptv_Settings::LANGUAGES, true) ? $default : 'fi';
+		return self::from_locale(function_exists('determine_locale') ? determine_locale() : get_locale());
 	}
 
 	/**
-	 * Fallback order for picking a language version.
+	 * The site's default language slug.
+	 */
+	public static function site_default(): string
+	{
+		if (function_exists('pll_default_language')) {
+			$slug = (string) pll_default_language('slug');
+			if ($slug !== '') {
+				return self::normalize($slug);
+			}
+		}
+		return self::from_locale(get_locale());
+	}
+
+	/**
+	 * All languages the site publishes in (Polylang) or just the site language.
+	 *
+	 * @return string[]
+	 */
+	public static function site_languages(): array
+	{
+		if (function_exists('pll_languages_list')) {
+			$slugs = pll_languages_list(array('fields' => 'slug'));
+			if (is_array($slugs) && $slugs) {
+				return array_values(array_unique(array_map(array(self::class, 'normalize'), $slugs)));
+			}
+		}
+		return array(self::site_default());
+	}
+
+	public static function from_locale(string $locale): string
+	{
+		$locale = strtolower($locale);
+		foreach (array('smn', 'sms', 'se') as $sami) {
+			if ($locale === $sami || str_starts_with($locale, $sami . '_')) {
+				return $sami;
+			}
+		}
+		return self::normalize(substr($locale, 0, 2));
+	}
+
+	private static function normalize(string $slug): string
+	{
+		$slug = strtolower(trim($slug));
+		$slug = explode('_', str_replace('-', '_', $slug))[0];
+		return $slug !== '' ? $slug : 'fi';
+	}
+
+	public static function is_ptv_language(string $lang): bool
+	{
+		return in_array($lang, self::PTV_LANGUAGES, true);
+	}
+
+	/**
+	 * Fallback order for a page language.
 	 *
 	 * @return string[]
 	 */
 	public static function fallbacks(string $lang): array
 	{
-		$order = array_unique(array_merge(array($lang, 'fi', 'sv', 'en'), Ptv_Settings::LANGUAGES));
-		return array_values($order);
+		return array_values(array_unique(array_merge(array($lang, self::site_default(), 'fi'), self::PTV_LANGUAGES)));
 	}
 
 	/**
-	 * Pick the best language version from a languageVersions map.
+	 * Pick the best language version for an entity.
+	 *
+	 * Human written PTV versions win over machine translations of the same
+	 * language. The returned array carries `_lang` and, for machine
+	 * translations, `_machine => true` (text fields are then HTML, not Markdown).
+	 *
+	 * @param array|null $versions languageVersions map from PTV.
+	 * @param string     $lang     Page language.
+	 * @param array|null $mt       Machine translations map: lang => ['fields' => [...]].
 	 */
-	public static function pick_version(?array $versions, string $lang): ?array
+	public static function pick_version(?array $versions, string $lang, ?array $mt = null): ?array
 	{
-		if (! $versions) {
-			return null;
-		}
-		foreach (self::fallbacks($lang) as $key) {
-			if (! empty($versions[$key]) && is_array($versions[$key])) {
-				return $versions[$key];
+		foreach (self::fallbacks($lang) as $candidate) {
+			if (! empty($versions[$candidate]) && is_array($versions[$candidate])) {
+				return $versions[$candidate] + array('_lang' => $candidate);
+			}
+			if (! empty($mt[$candidate]['fields']) && is_array($mt[$candidate]['fields'])) {
+				return $mt[$candidate]['fields'] + array('_lang' => $candidate, '_machine' => true);
 			}
 		}
 		return null;
@@ -79,11 +142,40 @@ final class Ptv_Lang
 		return '';
 	}
 
+	/**
+	 * UI label in the content language. Built in for fi/sv/en; other
+	 * languages use a machine translated label set cached in an option.
+	 */
 	public static function label(string $key, string $lang): string
 	{
 		$labels = self::labels();
-		$base   = in_array($lang, array('fi', 'sv', 'en'), true) ? $lang : 'fi';
-		return $labels[$key][$base] ?? $labels[$key]['fi'] ?? $key;
+		if (in_array($lang, self::BUILTIN_LABEL_LANGUAGES, true)) {
+			return $labels[$key][$lang] ?? $labels[$key]['fi'] ?? $key;
+		}
+		$translated = get_option('ptv_labels_' . $lang, array());
+		if (is_array($translated) && ! empty($translated[$key])) {
+			return (string) $translated[$key];
+		}
+		$default = self::site_default();
+		if (in_array($default, self::BUILTIN_LABEL_LANGUAGES, true)) {
+			return $labels[$key][$default] ?? $labels[$key]['fi'] ?? $key;
+		}
+		return $labels[$key]['fi'] ?? $key;
+	}
+
+	/**
+	 * All built-in labels for one language, used as the source for label translation.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function label_set(string $lang): array
+	{
+		$lang = in_array($lang, self::BUILTIN_LABEL_LANGUAGES, true) ? $lang : 'fi';
+		$set  = array();
+		foreach (self::labels() as $key => $values) {
+			$set[$key] = $values[$lang] ?? $values['fi'];
+		}
+		return $set;
 	}
 
 	/**
@@ -100,6 +192,9 @@ final class Ptv_Lang
 			'user_instructions'   => array('fi' => 'Toimi näin', 'sv' => 'Gör så här', 'en' => 'Do as follows'),
 			'conditions'          => array('fi' => 'Kenelle ja millä ehdoin', 'sv' => 'För vem och på vilka villkor', 'en' => 'For whom and on what terms'),
 			'background'          => array('fi' => 'Tausta ja lainsäädäntö', 'sv' => 'Bakgrund och lagstiftning', 'en' => 'Background and legislation'),
+			'processing_time'     => array('fi' => 'Käsittelyaika', 'sv' => 'Handläggningstid', 'en' => 'Processing time'),
+			'deadline'            => array('fi' => 'Määräaika', 'sv' => 'Tidsfrist', 'en' => 'Deadline'),
+			'validity_time'       => array('fi' => 'Voimassaoloaika', 'sv' => 'Giltighetstid', 'en' => 'Period of validity'),
 			'charge'              => array('fi' => 'Maksullisuus', 'sv' => 'Avgift', 'en' => 'Charges'),
 			'charge_free'         => array('fi' => 'Palvelu on maksuton.', 'sv' => 'Tjänsten är avgiftsfri.', 'en' => 'The service is free of charge.'),
 			'charge_charged'      => array('fi' => 'Palvelu on maksullinen.', 'sv' => 'Tjänsten är avgiftsbelagd.', 'en' => 'The service is subject to a charge.'),
@@ -134,6 +229,7 @@ final class Ptv_Lang
 			'odd_weeks'           => array('fi' => 'parittomat viikot', 'sv' => 'ojämna veckor', 'en' => 'odd weeks'),
 			'even_weeks'          => array('fi' => 'parilliset viikot', 'sv' => 'jämna veckor', 'en' => 'even weeks'),
 			'every_year'          => array('fi' => 'joka vuosi', 'sv' => 'varje år', 'en' => 'every year'),
+			'machine_translated'  => array('fi' => 'Tämä sisältö on käännetty automaattisesti.', 'sv' => 'Detta innehåll har översatts automatiskt.', 'en' => 'This content has been translated automatically.'),
 			'channel_EService'        => array('fi' => 'Verkkoasiointi', 'sv' => 'E-tjänst', 'en' => 'E-service'),
 			'channel_WebPage'         => array('fi' => 'Verkkosivu', 'sv' => 'Webbsida', 'en' => 'Web page'),
 			'channel_ServiceLocation' => array('fi' => 'Palvelupaikka', 'sv' => 'Serviceställe', 'en' => 'Service location'),

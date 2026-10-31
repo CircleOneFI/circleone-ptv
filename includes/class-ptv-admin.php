@@ -76,6 +76,14 @@ final class Ptv_Admin
 
 		$current['sync_enabled'] = ! empty($input['sync_enabled']);
 
+		$email                   = sanitize_email((string) ($input['notify_email'] ?? ''));
+		$current['notify_email'] = is_email($email) ? $email : '';
+
+		$current['translation_enabled'] = ! empty($input['translation_enabled']);
+		$scope                          = (string) ($input['translation_scope'] ?? 'used');
+		$current['translation_scope']   = in_array($scope, array('used', 'all'), true) ? $scope : 'used';
+		$current['translation_char_budget'] = max(0, (int) ($input['translation_char_budget'] ?? 100000));
+
 		// Verify the key against the selected environment so a wrong key is caught at save time.
 		$key = Ptv_Settings::api_key_from_constant() ? Ptv_Settings::api_key() : (string) $current['api_key'];
 		if ($key !== '') {
@@ -102,6 +110,20 @@ final class Ptv_Admin
 				esc_html__('PTV Blocks: rajapinnan API-avain tai organisaatio puuttuu.', 'wp-ptv-blocks'),
 				esc_url(admin_url('admin.php?page=' . self::MENU_SLUG)),
 				esc_html__('Avaa asetukset', 'wp-ptv-blocks')
+			);
+		}
+		$last = Ptv_Sync::last_sync();
+		if (Ptv_Sync::is_failing()) {
+			printf(
+				'<div class="notice notice-error"><p>%s <a href="%s">%s</a></p></div>',
+				esc_html__('PTV-synkronointi epäonnistuu. Sivusto näyttää viimeksi onnistuneesti haettua sisältöä.', 'wp-ptv-blocks'),
+				esc_url(admin_url('admin.php?page=' . self::MENU_SLUG)),
+				esc_html__('Näytä loki', 'wp-ptv-blocks')
+			);
+		} elseif (! empty($last['finished_at']) && (time() - (int) $last['finished_at']) > 2 * DAY_IN_SECONDS && Ptv_Settings::get('sync_enabled')) {
+			printf(
+				'<div class="notice notice-warning"><p>%s</p></div>',
+				esc_html(sprintf(__('PTV-sisältöä ei ole synkronoitu sitten %s. Tarkista WP-Cron.', 'wp-ptv-blocks'), wp_date('j.n.Y H:i', (int) $last['finished_at'])))
 			);
 		}
 		if ($on_own_page && isset($_GET['settings-updated'])) {
@@ -142,7 +164,8 @@ final class Ptv_Admin
 			wp_safe_redirect(add_query_arg('ptv_msg', 'running', $redirect));
 			exit;
 		}
-		Ptv_Sync::start();
+		$mode = isset($_GET['mode']) && $_GET['mode'] === 'incremental' ? 'incremental' : 'full';
+		Ptv_Sync::start($mode);
 		// Do as much as possible inside this request, then hand over to cron.
 		if (function_exists('set_time_limit')) {
 			@set_time_limit(120); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -176,8 +199,10 @@ final class Ptv_Admin
 		}
 		$settings = Ptv_Settings::all();
 		$state    = Ptv_Sync::state();
-		$last     = get_option('ptv_last_sync', array());
+		$last     = Ptv_Sync::last_sync();
 		$next     = wp_next_scheduled(Ptv_Sync::CRON_SCHEDULED);
+		$next_full = wp_next_scheduled(Ptv_Sync::CRON_FULL);
+		$usage    = Ptv_Translator::is_available() ? Ptv_Translator::usage() : null;
 		$key_set  = Ptv_Settings::api_key() !== '';
 		?>
 		<div class="wrap">
@@ -203,18 +228,22 @@ final class Ptv_Admin
 						<td>
 							<?php
 							if (! empty($last['finished_at'])) {
-								echo esc_html(wp_date('j.n.Y H:i', (int) $last['finished_at']));
+								echo esc_html(wp_date('j.n.Y H:i', (int) $last['finished_at']) . ' (' . ($last['mode'] ?? '') . ')');
 								$c = $last['counts'] ?? array();
 								printf(
 									' &middot; %s',
 									esc_html(sprintf(
-										__('%1$d palvelua, %2$d liitosta, %3$d kanavaa, %4$d pohjakuvausta', 'wp-ptv-blocks'),
+										__('%1$d palvelua, %2$d liitosta, %3$d kanavaa, %4$d pohjakuvausta, %5$d käännettyä', 'wp-ptv-blocks'),
 										(int) ($c['services'] ?? 0),
 										(int) ($c['connections'] ?? 0),
 										(int) ($c['channels'] ?? 0),
-										(int) ($c['gds'] ?? 0)
+										(int) ($c['gds'] ?? 0),
+										(int) ($c['translated'] ?? 0)
 									))
 								);
+								if (! empty($last['full_started_at'])) {
+									printf(' &middot; %s', esc_html(sprintf(__('viimeisin täysi %s', 'wp-ptv-blocks'), wp_date('j.n.Y H:i', (int) $last['full_started_at']))));
+								}
 							} else {
 								esc_html_e('Ei vielä', 'wp-ptv-blocks');
 							}
@@ -236,7 +265,29 @@ final class Ptv_Admin
 					</tr>
 					<tr>
 						<th scope="row"><?php esc_html_e('Seuraava ajastettu synkronointi', 'wp-ptv-blocks'); ?></th>
-						<td><?php echo $next ? esc_html(wp_date('j.n.Y H:i', (int) $next)) : esc_html__('Ei ajastettu', 'wp-ptv-blocks'); ?> (<?php esc_html_e('kaksi kertaa vuorokaudessa', 'wp-ptv-blocks'); ?>)</td>
+						<td>
+							<?php echo $next ? esc_html(wp_date('j.n.Y H:i', (int) $next)) : esc_html__('Ei ajastettu', 'wp-ptv-blocks'); ?> (<?php esc_html_e('inkrementaalinen, kaksi kertaa vuorokaudessa', 'wp-ptv-blocks'); ?>)
+							&middot; <?php echo $next_full ? esc_html(wp_date('j.n.Y H:i', (int) $next_full)) : esc_html__('Ei ajastettu', 'wp-ptv-blocks'); ?> (<?php esc_html_e('täysi, kerran viikossa', 'wp-ptv-blocks'); ?>)
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e('Konekäännös (DeepL)', 'wp-ptv-blocks'); ?></th>
+						<td>
+							<?php
+							if (! Ptv_Translator::is_available()) {
+								esc_html_e('Ei käytettävissä: Polylang Pron konekäännös ei ole päällä.', 'wp-ptv-blocks');
+							} elseif (is_wp_error($usage)) {
+								echo esc_html($usage->get_error_message());
+							} else {
+								printf(
+									esc_html__('Käytössä. DeepL-kiintiö: %1$s / %2$s merkkiä. Sivuston kielet: %3$s.', 'wp-ptv-blocks'),
+									esc_html(number_format_i18n((int) ($usage['character_count'] ?? 0))),
+									esc_html(number_format_i18n((int) ($usage['character_limit'] ?? 0))),
+									esc_html(implode(', ', Ptv_Lang::site_languages()))
+								);
+							}
+							?>
+						</td>
 					</tr>
 				</tbody>
 			</table>
@@ -244,7 +295,8 @@ final class Ptv_Admin
 				<?php if (Ptv_Sync::is_running()) : ?>
 					<a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=ptv_cancel_sync'), 'ptv_cancel_sync')); ?>"><?php esc_html_e('Peru synkronointi', 'wp-ptv-blocks'); ?></a>
 				<?php else : ?>
-					<a class="button button-primary" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=ptv_sync_now'), 'ptv_sync_now')); ?>"><?php esc_html_e('Synkronoi nyt', 'wp-ptv-blocks'); ?></a>
+					<a class="button button-primary" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=ptv_sync_now'), 'ptv_sync_now')); ?>"><?php esc_html_e('Synkronoi nyt (täysi)', 'wp-ptv-blocks'); ?></a>
+					<a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=ptv_sync_now&mode=incremental'), 'ptv_sync_now')); ?>"><?php esc_html_e('Hae vain muutokset', 'wp-ptv-blocks'); ?></a>
 				<?php endif; ?>
 				<span class="description"><?php esc_html_e('WP-CLI: wp ptv sync', 'wp-ptv-blocks'); ?></span>
 			</p>
@@ -316,6 +368,26 @@ final class Ptv_Admin
 						<th scope="row"><?php esc_html_e('Ajastettu synkronointi', 'wp-ptv-blocks'); ?></th>
 						<td>
 							<label><input type="checkbox" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[sync_enabled]" value="1" <?php checked(! empty($settings['sync_enabled'])); ?>> <?php esc_html_e('Synkronoi automaattisesti kaksi kertaa vuorokaudessa (WP-Cron)', 'wp-ptv-blocks'); ?></label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ptv_notify_email"><?php esc_html_e('Vikailmoitukset', 'wp-ptv-blocks'); ?></label></th>
+						<td>
+							<input type="email" id="ptv_notify_email" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[notify_email]" value="<?php echo esc_attr((string) $settings['notify_email']); ?>" class="regular-text" placeholder="<?php echo esc_attr((string) get_option('admin_email')); ?>">
+							<p class="description"><?php esc_html_e('Sähköposti jokaisesta epäonnistuneesta synkronoinnista ja kun synkronointi onnistuu taas. Tyhjä = sivuston ylläpitäjän osoite.', 'wp-ptv-blocks'); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e('Konekäännös', 'wp-ptv-blocks'); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_enabled]" value="1" <?php checked(! empty($settings['translation_enabled'])); ?>> <?php esc_html_e('Käännä puuttuvat kieliversiot Polylang Pron DeepL-palvelulla synkronoinnin yhteydessä', 'wp-ptv-blocks'); ?></label>
+							<p style="margin-top:8px">
+								<label><input type="radio" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_scope]" value="used" <?php checked($settings['translation_scope'], 'used'); ?>> <?php esc_html_e('Vain lohkoissa käytetyt palvelut (suositus)', 'wp-ptv-blocks'); ?></label><br>
+								<label><input type="radio" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_scope]" value="all" <?php checked($settings['translation_scope'], 'all'); ?>> <?php esc_html_e('Kaikki synkronoidut palvelut', 'wp-ptv-blocks'); ?></label>
+							</p>
+							<label for="ptv_translation_char_budget"><?php esc_html_e('Merkkibudjetti per synkronointi', 'wp-ptv-blocks'); ?></label>
+							<input type="number" id="ptv_translation_char_budget" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_char_budget]" value="<?php echo esc_attr((string) (int) $settings['translation_char_budget']); ?>" min="0" step="1000" class="small-text" style="width:8em">
+							<p class="description"><?php esc_html_e('0 = ei rajaa. Vain muuttuneet tekstit lähetetään DeepL:lle; PTV:n oma kieliversio voittaa aina konekäännöksen.', 'wp-ptv-blocks'); ?></p>
 						</td>
 					</tr>
 				</table>

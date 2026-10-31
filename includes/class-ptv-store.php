@@ -24,6 +24,8 @@ final class Ptv_Store
 	public const META_DATA        = '_ptv_data';
 	public const META_CONNECTIONS = '_ptv_connections';
 	public const META_SYNC_RUN    = '_ptv_sync_run';
+	public const META_MT          = '_ptv_mt';
+	public const META_PUBLISHED   = '_ptv_published_at';
 	public const META_TYPE        = '_ptv_type';
 	public const META_ORG         = '_ptv_organization_id';
 
@@ -170,7 +172,79 @@ final class Ptv_Store
 		if (! empty($data['organizationContentId'])) {
 			update_post_meta($post_id, self::META_ORG, (string) $data['organizationContentId']);
 		}
+		if (! empty($data['publishedAt'])) {
+			update_post_meta($post_id, self::META_PUBLISHED, (string) $data['publishedAt']);
+		}
 		return $post_id;
+	}
+
+	/** Mark a post as seen by a sync run without changing its data. */
+	public static function touch(int $post_id, string $sync_run): void
+	{
+		update_post_meta($post_id, self::META_SYNC_RUN, $sync_run);
+	}
+
+	/**
+	 * Machine translations of an entity: lang => ['fields' => [...], 'hashes' => [...], 'translated_at' => ts].
+	 */
+	public static function get_mt(int $post_id): array
+	{
+		$raw = get_post_meta($post_id, self::META_MT, true);
+		if (! is_string($raw) || $raw === '') {
+			return array();
+		}
+		$data = json_decode($raw, true);
+		return is_array($data) ? $data : array();
+	}
+
+	public static function set_mt(int $post_id, array $mt): void
+	{
+		if (! $mt) {
+			delete_post_meta($post_id, self::META_MT);
+			return;
+		}
+		update_post_meta($post_id, self::META_MT, wp_slash(wp_json_encode($mt, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+	}
+
+	/**
+	 * Entity data plus machine translations by content id.
+	 *
+	 * @return array{post_id:int, data:array, mt:array}|null
+	 */
+	public static function get_entity(string $post_type, string $content_id): ?array
+	{
+		$post_id = self::find_post_id($post_type, $content_id);
+		if (! $post_id) {
+			return null;
+		}
+		$data = self::get_data($post_id);
+		if (! $data) {
+			return null;
+		}
+		return array('post_id' => $post_id, 'data' => $data, 'mt' => self::get_mt($post_id));
+	}
+
+	/** @return int[] Post ids of a type. */
+	public static function all_ids(string $post_type): array
+	{
+		return array_map('intval', get_posts(array(
+			'post_type'      => $post_type,
+			'post_status'    => 'any',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+		)));
+	}
+
+	/** Delete a post by content id if it exists. Returns true when something was deleted. */
+	public static function delete_by_content_id(string $post_type, string $content_id): bool
+	{
+		$post_id = self::find_post_id($post_type, $content_id);
+		if (! $post_id) {
+			return false;
+		}
+		wp_delete_post($post_id, true);
+		return true;
 	}
 
 	public static function set_connections(int $service_post_id, array $connections): void

@@ -1,17 +1,20 @@
 <?php
 
 /**
- * Full synchronisation of configured PTV content into local storage.
+ * Synchronisation of configured PTV content into local storage.
  *
- * The sync is a resumable state machine so it survives PHP time limits on
- * shared hosting. Each tick processes a bounded number of API requests and
- * reschedules itself until finished. Steps:
+ * Two modes (see docs/adr/0002):
  *
- *   services    -> paginate service/search for the configured organizations / collection
- *   connections -> connection/search in chunks of service ids
- *   channels    -> service-channel/search per organization, then GET the rest one by one
- *   gds         -> GET each referenced general description
- *   cleanup     -> delete local posts not seen in this run
+ *   full         everything is fetched, local posts not seen are deleted
+ *   incremental  only content published or archived since the last successful
+ *                run (minus one hour of slack); connections are always fetched
+ *                in full because they are cheap and the archive endpoint does
+ *                not identify them
+ *
+ * The run is a resumable state machine so it survives PHP time limits: each
+ * tick does a bounded number of API requests and reschedules itself. Steps:
+ *
+ *   services -> connections -> channels -> gds -> archived -> translate -> cleanup
  *
  * @package WpPtvBlocks
  */
@@ -22,20 +25,27 @@ if (! defined('ABSPATH')) {
 
 final class Ptv_Sync
 {
-	public const STATE_OPTION   = 'ptv_sync_state';
-	public const CRON_SCHEDULED = 'ptv_sync_scheduled';
-	public const CRON_TICK      = 'ptv_sync_tick';
+	public const STATE_OPTION     = 'ptv_sync_state';
+	public const LAST_SYNC_OPTION = 'ptv_last_sync';
+	public const FAILING_OPTION   = 'ptv_sync_failing';
+	public const CRON_SCHEDULED   = 'ptv_sync_scheduled';
+	public const CRON_FULL        = 'ptv_sync_full_scheduled';
+	public const CRON_TICK        = 'ptv_sync_tick';
 
-	/** Max API requests per tick when running from cron. */
 	public const REQUESTS_PER_TICK = 25;
+	public const TICK_DELAY        = 5;
 
-	/** Seconds between ticks. WP-Cron granularity makes this a lower bound. */
-	public const TICK_DELAY = 5;
+	/** Slack subtracted from the last successful run start for incremental fetches. */
+	public const SINCE_SLACK = HOUR_IN_SECONDS;
 
 	public static function register_hooks(): void
 	{
 		add_action(self::CRON_SCHEDULED, array(self::class, 'start_from_cron'));
+		add_action(self::CRON_FULL, array(self::class, 'start_full_from_cron'));
 		add_action(self::CRON_TICK, array(self::class, 'tick'));
+		if (! wp_next_scheduled(self::CRON_FULL) || ! wp_next_scheduled(self::CRON_SCHEDULED)) {
+			self::activate();
+		}
 	}
 
 	public static function activate(): void
@@ -43,11 +53,15 @@ final class Ptv_Sync
 		if (! wp_next_scheduled(self::CRON_SCHEDULED)) {
 			wp_schedule_event(time() + 300, 'twicedaily', self::CRON_SCHEDULED);
 		}
+		if (! wp_next_scheduled(self::CRON_FULL)) {
+			wp_schedule_event(time() + 3 * HOUR_IN_SECONDS, 'weekly', self::CRON_FULL);
+		}
 	}
 
 	public static function deactivate(): void
 	{
 		wp_clear_scheduled_hook(self::CRON_SCHEDULED);
+		wp_clear_scheduled_hook(self::CRON_FULL);
 		wp_clear_scheduled_hook(self::CRON_TICK);
 	}
 
@@ -66,27 +80,32 @@ final class Ptv_Sync
 
 	public static function is_running(): bool
 	{
-		$state = self::state();
-		return ($state['status'] ?? '') === 'running';
+		return (self::state()['status'] ?? '') === 'running';
+	}
+
+	public static function last_sync(): array
+	{
+		$last = get_option(self::LAST_SYNC_OPTION, array());
+		return is_array($last) ? $last : array();
+	}
+
+	public static function is_failing(): bool
+	{
+		return (bool) get_option(self::FAILING_OPTION, false);
 	}
 
 	public static function cancel(): void
 	{
 		$state           = self::state();
 		$state['status'] = 'cancelled';
-		$state['log'][]  = self::log_line('Sync cancelled by user.');
+		self::log($state, 'Sync cancelled by user.');
 		self::save_state($state);
 		wp_clear_scheduled_hook(self::CRON_TICK);
 	}
 
-	private static function log_line(string $message): string
-	{
-		return wp_date('Y-m-d H:i:s') . ' ' . $message;
-	}
-
 	private static function log(array &$state, string $message): void
 	{
-		$state['log'][] = self::log_line($message);
+		$state['log'][] = wp_date('Y-m-d H:i:s') . ' ' . $message;
 		if (count($state['log']) > 200) {
 			$state['log'] = array_slice($state['log'], -200);
 		}
@@ -96,54 +115,73 @@ final class Ptv_Sync
 
 	public static function start_from_cron(): void
 	{
-		if (! Ptv_Settings::get('sync_enabled')) {
-			return;
+		if (Ptv_Settings::get('sync_enabled')) {
+			self::start('incremental');
 		}
-		self::start();
+	}
+
+	public static function start_full_from_cron(): void
+	{
+		if (Ptv_Settings::get('sync_enabled')) {
+			self::start('full');
+		}
 	}
 
 	/**
-	 * Begin a new sync run. Returns false when one is already running.
+	 * Begin a run. Incremental falls back to full when no full run has
+	 * succeeded yet. Returns false when a run is already in progress.
 	 */
-	public static function start(): bool
+	public static function start(string $mode = 'full'): bool
 	{
-		if (self::is_running()) {
-			$state = self::state();
-			// Consider a run stuck after two hours without progress.
-			if ((time() - (int) ($state['updated_at'] ?? 0)) < 2 * HOUR_IN_SECONDS) {
-				return false;
-			}
+		if (self::is_running() && (time() - (int) (self::state()['updated_at'] ?? 0)) < 2 * HOUR_IN_SECONDS) {
+			return false;
 		}
 		if (! Ptv_Settings::is_configured()) {
-			$state = self::state();
+			$state           = self::state();
 			$state['status'] = 'error';
 			self::log($state, 'Sync not started: API key or organization is missing.');
 			self::save_state($state);
 			return false;
 		}
 
+		$last = self::last_sync();
+		if ($mode === 'incremental' && empty($last['full_started_at'])) {
+			$mode = 'full';
+		}
+		$since = '';
+		if ($mode === 'incremental') {
+			$since = gmdate('Y-m-d\TH:i:s\Z', (int) $last['started_at'] - self::SINCE_SLACK);
+		}
+
 		$state = array(
-			'status'       => 'running',
-			'run'          => wp_date('YmdHis') . '-' . wp_generate_password(6, false),
-			'step'         => 'services',
-			'started_at'   => time(),
-			'updated_at'   => time(),
-			'finished_at'  => 0,
-			'page'         => 1,
-			'query_index'  => 0,
-			'service_ids'  => array(),
-			'gd_ids'       => array(),
-			'channel_ids'  => array(),
-			'connections'  => array(), // service id => connections[]
-			'chunk_index'  => 0,
-			'org_index'    => 0,
+			'status'           => 'running',
+			'mode'             => $mode,
+			'since'            => $since,
+			'run'              => wp_date('YmdHis') . '-' . wp_generate_password(6, false),
+			'step'             => 'services',
+			'started_at'       => time(),
+			'updated_at'       => time(),
+			'finished_at'      => 0,
+			'page'             => 1,
+			'query_index'      => 0,
+			'chunk_index'      => 0,
+			'org_index'        => 0,
+			'archive_index'    => 0,
+			'service_ids'      => array(), // content id => post id (all local services after the services step)
+			'changed_services' => array(),
+			'gd_ids'           => array(), // content id => true|'done'|'failed'
+			'channel_ids'      => array(),
+			'connections'      => array(),
 			'fetched_channels' => array(),
-			'requests'     => 0,
-			'counts'       => array('services' => 0, 'connections' => 0, 'channels' => 0, 'gds' => 0, 'deleted' => 0),
-			'errors'       => 0,
-			'log'          => array(),
+			'translate_queue'  => array(), // [post_type, post_id] pairs
+			'translate_index'  => 0,
+			'requests'         => 0,
+			'mt_chars'         => 0,
+			'counts'           => array('services' => 0, 'connections' => 0, 'channels' => 0, 'gds' => 0, 'deleted' => 0, 'translated' => 0),
+			'errors'           => 0,
+			'log'              => array(),
 		);
-		self::log($state, sprintf('Sync started (run %s, %s).', $state['run'], Ptv_Settings::base_url()));
+		self::log($state, sprintf('%s sync started (run %s, %s%s).', ucfirst($mode), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : ''));
 		self::save_state($state);
 		self::schedule_tick();
 		return true;
@@ -156,9 +194,6 @@ final class Ptv_Sync
 		}
 	}
 
-	/**
-	 * Cron tick: do a bounded amount of work, then reschedule.
-	 */
 	public static function tick(): void
 	{
 		if (! self::is_running()) {
@@ -171,10 +206,7 @@ final class Ptv_Sync
 	}
 
 	/**
-	 * Run the whole sync synchronously (WP-CLI, admin button with time budget).
-	 *
-	 * @param int           $time_budget Seconds to spend before yielding to cron. 0 = unlimited.
-	 * @param callable|null $progress    Called with the state after every batch.
+	 * Run synchronously until done or until the time budget is spent.
 	 */
 	public static function run_to_completion(int $time_budget = 0, ?callable $progress = null): array
 	{
@@ -195,44 +227,65 @@ final class Ptv_Sync
 
 	private static function work(int $max_requests): void
 	{
-		$state  = self::state();
-		$client = new Ptv_Api_Client();
+		$state      = self::state();
+		$client     = new Ptv_Api_Client();
+		$translator = null;
 
 		try {
-			while ($client->request_count() < $max_requests && ($state['status'] ?? '') === 'running') {
+			while (($state['status'] ?? '') === 'running') {
+				$used = $client->request_count() + ($translator ? $translator->requests() : 0);
+				if ($used >= $max_requests) {
+					break;
+				}
 				$step = $state['step'];
+				if ($step === 'translate' && ! $translator) {
+					$translator = new Ptv_Translator();
+				}
 				$done = match ($step) {
 					'services'    => self::step_services($state, $client),
 					'connections' => self::step_connections($state, $client),
 					'channels'    => self::step_channels($state, $client),
 					'gds'         => self::step_gds($state, $client),
+					'archived'    => self::step_archived($state, $client),
+					'translate'   => self::step_translate($state, $translator),
 					'cleanup'     => self::step_cleanup($state),
 					default       => true,
 				};
 				if ($done) {
-					$state['step'] = self::next_step($step);
+					if ($translator) {
+						$state['mt_chars'] += $translator->take_chars();
+					}
+					$state['step'] = self::next_step($state, $step);
 					if ($state['step'] === 'done') {
 						self::finish($state);
 					}
 				}
 			}
 		} catch (Throwable $e) {
-			$state['status'] = 'error';
 			$state['errors']++;
 			self::log($state, 'Fatal: ' . $e->getMessage());
-			wp_clear_scheduled_hook(self::CRON_TICK);
+			self::abort($state);
 		}
 
 		$state['requests']  += $client->request_count();
+		$state['mt_chars']  += $translator ? $translator->take_chars() : 0;
 		$state['updated_at'] = time();
 		self::save_state($state);
 	}
 
-	private static function next_step(string $step): string
+	private static function next_step(array $state, string $step): string
 	{
-		$order = array('services', 'connections', 'channels', 'gds', 'cleanup', 'done');
+		$order = array('services', 'connections', 'channels', 'gds', 'archived', 'translate', 'cleanup', 'done');
 		$index = array_search($step, $order, true);
-		return $order[$index === false ? count($order) - 1 : $index + 1];
+		$next  = $order[$index === false ? count($order) - 1 : $index + 1];
+		// Incremental runs never delete unseen posts; full runs have no archive step.
+		if ($next === 'cleanup' && $state['mode'] === 'incremental') {
+			return 'done';
+		}
+		if ($next === 'archived' && $state['mode'] === 'full') {
+			return 'translate';
+		}
+		return $next;
 	}
 
 	private static function finish(array &$state): void
@@ -241,27 +294,98 @@ final class Ptv_Sync
 		$state['finished_at'] = time();
 		$c                    = $state['counts'];
 		self::log($state, sprintf(
-			'Sync finished: %d services, %d connections, %d channels, %d general descriptions, %d deleted, %d errors.',
+			'%s sync finished: %d services, %d connections, %d channels, %d general descriptions, %d deleted, %d translated (%d chars), %d errors.',
+			ucfirst($state['mode']),
 			$c['services'],
 			$c['connections'],
 			$c['channels'],
 			$c['gds'],
 			$c['deleted'],
+			$c['translated'],
+			$state['mt_chars'],
 			$state['errors']
 		));
-		// Drop bulky working data so the option stays small.
 		$state['connections']      = array();
 		$state['fetched_channels'] = array();
-		update_option('ptv_last_sync', array('run' => $state['run'], 'finished_at' => $state['finished_at'], 'counts' => $c), false);
+		$state['translate_queue']  = array();
+
+		$last = self::last_sync();
+		$last['run']         = $state['run'];
+		$last['mode']        = $state['mode'];
+		$last['started_at']  = $state['started_at'];
+		$last['finished_at'] = $state['finished_at'];
+		$last['counts']      = $c;
+		if ($state['mode'] === 'full') {
+			$last['full_started_at'] = $state['started_at'];
+		}
+		update_option(self::LAST_SYNC_OPTION, $last, false);
+
+		if (self::is_failing()) {
+			delete_option(self::FAILING_OPTION);
+			self::notify('recovered', $state);
+		}
 		do_action('ptv_sync_finished', $state);
 	}
 
+	private static function abort(array &$state): void
+	{
+		$state['status'] = 'error';
+		self::log($state, 'Sync aborted. Existing local data was kept.');
+		wp_clear_scheduled_hook(self::CRON_TICK);
+		update_option(self::FAILING_OPTION, time(), false);
+		self::notify('failed', $state);
+	}
+
 	/**
-	 * Queries that enumerate services: one per organization, plus the collection.
-	 *
-	 * @return array[] Query arg arrays for service/search.
+	 * Record an API error. A few transient errors are retried, then the run
+	 * is aborted so stale data is never deleted on a partial sync.
 	 */
-	private static function service_queries(): array
+	private static function fail(array &$state, string $what, WP_Error $error): bool
+	{
+		$state['errors']++;
+		self::log($state, sprintf('Error (%s): %s', $what, $error->get_error_message()));
+		$status = (int) ($error->get_error_data()['status'] ?? 0);
+		if ($state['errors'] >= 5 || in_array($status, array(401, 403), true)) {
+			self::abort($state);
+			return true;
+		}
+		sleep(2);
+		return false;
+	}
+
+	/* ---------------------------------------------------------------- notifications */
+
+	private static function notify(string $kind, array $state): void
+	{
+		$to = Ptv_Settings::notify_email();
+		if (! is_email($to)) {
+			return;
+		}
+		$site = wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES);
+		$url  = admin_url('admin.php?page=ptv-blocks');
+		$last = self::last_sync();
+		$log  = implode("\n", array_slice((array) ($state['log'] ?? array()), -15));
+		if ($kind === 'failed') {
+			$subject = sprintf('[%s] PTV-synkronointi epäonnistui', $site);
+			$body    = sprintf(
+				"PTV-synkronointi epäonnistui sivustolla %s.\n\nYmpäristö: %s\nViimeisin onnistunut synkronointi: %s\n\nSivusto näyttää edelleen viimeksi onnistuneesti haettua sisältöä.\n\nLoki:\n%s\n\nAsetukset: %s\n",
+				$site,
+				Ptv_Settings::base_url(),
+				! empty($last['finished_at']) ? wp_date('j.n.Y H:i', (int) $last['finished_at']) : 'ei koskaan',
+				$log,
+				$url
+			);
+		} else {
+			$subject = sprintf('[%s] PTV-synkronointi toimii taas', $site);
+			$body    = sprintf("PTV-synkronointi onnistui jälleen sivustolla %s.\n\nLoki:\n%s\n\nAsetukset: %s\n", $site, $log, $url);
+		}
+		wp_mail($to, $subject, $body);
+	}
+
+	/* ---------------------------------------------------------------- steps */
+
+	/** @return array[] Query arg arrays for service/search. */
+	private static function service_queries(string $since): array
 	{
 		$queries = array();
 		$orgs    = Ptv_Settings::organization_ids();
@@ -272,14 +396,28 @@ final class Ptv_Sync
 		if ($collection !== '') {
 			$queries[] = array('serviceCollectionContentId' => $collection);
 		}
+		if ($since !== '') {
+			foreach ($queries as &$q) {
+				$q['publishedAtOrAfter'] = $since;
+			}
+		}
 		return $queries;
 	}
 
 	private static function step_services(array &$state, Ptv_Api_Client $client): bool
 	{
-		$queries = self::service_queries();
+		$queries = self::service_queries($state['since']);
 		if (! isset($queries[$state['query_index']])) {
-			self::log($state, sprintf('Services: %d found.', count($state['service_ids'])));
+			if ($state['mode'] === 'incremental') {
+				// Connections and translations cover every local service, not only changed ones.
+				foreach (Ptv_Store::all_ids(Ptv_Store::CPT_SERVICE) as $post_id) {
+					$cid = (string) get_post_meta($post_id, Ptv_Store::META_CONTENT_ID, true);
+					if ($cid !== '') {
+						$state['service_ids'][$cid] = $post_id;
+					}
+				}
+			}
+			self::log($state, sprintf('Services: %d %s.', count($state['changed_services']), $state['mode'] === 'incremental' ? 'changed' : 'found'));
 			$state['page']        = 1;
 			$state['chunk_index'] = 0;
 			return true;
@@ -295,12 +433,13 @@ final class Ptv_Sync
 				continue;
 			}
 			$id = (string) $service['contentId'];
-			if (isset($state['service_ids'][$id])) {
+			if (isset($state['changed_services'][$id])) {
 				continue;
 			}
 			$post_id = Ptv_Store::upsert(Ptv_Store::CPT_SERVICE, $service, $state['run']);
 			if ($post_id) {
-				$state['service_ids'][$id] = $post_id;
+				$state['service_ids'][$id]      = $post_id;
+				$state['changed_services'][$id] = $post_id;
 				$state['counts']['services']++;
 				if (! empty($service['generalDescriptionContentId'])) {
 					$state['gd_ids'][(string) $service['generalDescriptionContentId']] = true;
@@ -308,8 +447,7 @@ final class Ptv_Sync
 			}
 		}
 
-		$total_pages = (int) ($result['totalPages'] ?? 1);
-		if ((int) $state['page'] >= $total_pages || empty($result['items'])) {
+		if ((int) $state['page'] >= (int) ($result['totalPages'] ?? 1) || empty($result['items'])) {
 			$state['query_index']++;
 			$state['page'] = 1;
 		} else {
@@ -323,10 +461,10 @@ final class Ptv_Sync
 		$ids    = array_keys($state['service_ids']);
 		$chunks = array_chunk($ids, Ptv_Api_Client::ID_CHUNK);
 		if (! isset($chunks[$state['chunk_index']])) {
-			// Persist connections per service.
 			foreach ($state['service_ids'] as $service_id => $post_id) {
 				Ptv_Store::set_connections((int) $post_id, $state['connections'][$service_id] ?? array());
 			}
+			// Channels already stored locally need no fetch in incremental mode unless changed (handled in step_channels).
 			self::log($state, sprintf('Connections: %d found, %d distinct channels.', $state['counts']['connections'], count($state['channel_ids'])));
 			$state['page']      = 1;
 			$state['org_index'] = 0;
@@ -349,8 +487,7 @@ final class Ptv_Sync
 			$state['counts']['connections']++;
 		}
 
-		$total_pages = (int) ($result['totalPages'] ?? 1);
-		if ((int) $state['page'] >= $total_pages || empty($result['items'])) {
+		if ((int) $state['page'] >= (int) ($result['totalPages'] ?? 1) || empty($result['items'])) {
 			$state['chunk_index']++;
 			$state['page'] = 1;
 		} else {
@@ -363,9 +500,13 @@ final class Ptv_Sync
 	{
 		$orgs = Ptv_Settings::organization_ids();
 
-		// Phase 1: bulk fetch own organizations' channels via search.
+		// Phase 1: own organizations' channels in bulk (changed ones only in incremental mode).
 		if ($orgs && $state['org_index'] < 1) {
-			$result = $client->search_channels(array('organizationContentIds' => $orgs), (int) $state['page']);
+			$query = array('organizationContentIds' => $orgs);
+			if ($state['since'] !== '') {
+				$query['publishedAtOrAfter'] = $state['since'];
+			}
+			$result = $client->search_channels($query, (int) $state['page']);
 			if (is_wp_error($result)) {
 				return self::fail($state, 'service-channel/search', $result);
 			}
@@ -374,8 +515,7 @@ final class Ptv_Sync
 					self::store_channel($state, $channel);
 				}
 			}
-			$total_pages = (int) ($result['totalPages'] ?? 1);
-			if ((int) $state['page'] >= $total_pages || empty($result['items'])) {
+			if ((int) $state['page'] >= (int) ($result['totalPages'] ?? 1) || empty($result['items'])) {
 				$state['org_index'] = 1;
 				$state['page']      = 1;
 			} else {
@@ -384,14 +524,23 @@ final class Ptv_Sync
 			return false;
 		}
 
-		// Phase 2: fetch the remaining referenced channels individually.
+		// Phase 2: remaining referenced channels one by one. In incremental mode
+		// a channel that already exists locally is only touched, not refetched.
 		$missing = array_diff_key($state['channel_ids'], $state['fetched_channels']);
 		if (! $missing) {
 			self::log($state, sprintf('Channels: %d stored.', $state['counts']['channels']));
 			return true;
 		}
 		$channel_id = (string) array_key_first($missing);
-		$result     = $client->get_channel($channel_id);
+		if ($state['mode'] === 'incremental') {
+			$post_id = Ptv_Store::find_post_id(Ptv_Store::CPT_CHANNEL, $channel_id);
+			if ($post_id) {
+				Ptv_Store::touch($post_id, $state['run']);
+				$state['fetched_channels'][$channel_id] = true;
+				return false;
+			}
+		}
+		$result = $client->get_channel($channel_id);
 		if (is_wp_error($result)) {
 			$state['fetched_channels'][$channel_id] = false;
 			if ($result->get_error_code() === 'ptv_not_found') {
@@ -410,7 +559,8 @@ final class Ptv_Sync
 		if (! empty($state['fetched_channels'][$id])) {
 			return;
 		}
-		if (Ptv_Store::upsert(Ptv_Store::CPT_CHANNEL, $channel, $state['run'])) {
+		$post_id = Ptv_Store::upsert(Ptv_Store::CPT_CHANNEL, $channel, $state['run']);
+		if ($post_id) {
 			$state['fetched_channels'][$id] = true;
 			$state['counts']['channels']++;
 		}
@@ -418,12 +568,42 @@ final class Ptv_Sync
 
 	private static function step_gds(array &$state, Ptv_Api_Client $client): bool
 	{
+		if ($state['mode'] === 'incremental' && $state['org_index'] < 2) {
+			// Changed general descriptions that we hold locally.
+			$result = $client->get('general-description/search', array('publishedAtOrAfter' => $state['since'], 'page' => $state['page'], 'pageSize' => Ptv_Api_Client::PAGE_SIZE));
+			if (is_wp_error($result)) {
+				return self::fail($state, 'general-description/search', $result);
+			}
+			foreach ((array) ($result['items'] ?? array()) as $gd) {
+				if (is_array($gd) && ! empty($gd['contentId']) && Ptv_Store::find_post_id(Ptv_Store::CPT_GD, (string) $gd['contentId'])) {
+					Ptv_Store::upsert(Ptv_Store::CPT_GD, $gd, $state['run']);
+					$state['gd_ids'][(string) $gd['contentId']] = 'done';
+					$state['counts']['gds']++;
+				}
+			}
+			if ((int) $state['page'] >= (int) ($result['totalPages'] ?? 1) || empty($result['items'])) {
+				$state['org_index'] = 2;
+				$state['page']      = 1;
+			} else {
+				$state['page']++;
+			}
+			return false;
+		}
+
 		$pending = array_filter($state['gd_ids'], static fn($v) => $v === true);
 		if (! $pending) {
 			self::log($state, sprintf('General descriptions: %d stored.', $state['counts']['gds']));
 			return true;
 		}
-		$gd_id  = (string) array_key_first($pending);
+		$gd_id = (string) array_key_first($pending);
+		if ($state['mode'] === 'incremental') {
+			$post_id = Ptv_Store::find_post_id(Ptv_Store::CPT_GD, $gd_id);
+			if ($post_id) {
+				Ptv_Store::touch($post_id, $state['run']);
+				$state['gd_ids'][$gd_id] = 'done';
+				return false;
+			}
+		}
 		$result = $client->get_general_description($gd_id);
 		if (is_wp_error($result)) {
 			$state['gd_ids'][$gd_id] = 'failed';
@@ -440,6 +620,132 @@ final class Ptv_Sync
 		return false;
 	}
 
+	/**
+	 * Incremental only: delete local copies of content archived since the last run.
+	 */
+	private static function step_archived(array &$state, Ptv_Api_Client $client): bool
+	{
+		$targets = array(
+			array('service/archived', Ptv_Store::CPT_SERVICE, array('organizationContentIds' => Ptv_Settings::organization_ids())),
+			array('service-channel/archived', Ptv_Store::CPT_CHANNEL, array()),
+			array('general-description/archived', Ptv_Store::CPT_GD, array()),
+		);
+		if (! isset($targets[$state['archive_index']])) {
+			self::log($state, sprintf('Archived: %d local posts deleted.', $state['counts']['deleted']));
+			return true;
+		}
+		[$path, $post_type, $extra] = $targets[$state['archive_index']];
+		$result = $client->get($path, array_merge($extra, array('archivedAtOrAfter' => $state['since'], 'page' => $state['page'], 'pageSize' => Ptv_Api_Client::PAGE_SIZE)));
+		if (is_wp_error($result)) {
+			return self::fail($state, $path, $result);
+		}
+		foreach ((array) ($result['items'] ?? array()) as $item) {
+			if (is_array($item) && ! empty($item['contentId']) && Ptv_Store::delete_by_content_id($post_type, (string) $item['contentId'])) {
+				$state['counts']['deleted']++;
+				unset($state['service_ids'][(string) $item['contentId']]);
+			}
+		}
+		if ((int) $state['page'] >= (int) ($result['totalPages'] ?? 1) || empty($result['items'])) {
+			$state['archive_index']++;
+			$state['page'] = 1;
+		} else {
+			$state['page']++;
+		}
+		return false;
+	}
+
+	/**
+	 * Machine translate entities that lack site languages. Scope "used"
+	 * limits this to services placed in blocks, plus their channels and
+	 * general descriptions.
+	 */
+	private static function step_translate(array &$state, ?Ptv_Translator $translator): bool
+	{
+		if (! Ptv_Settings::get('translation_enabled') || ! $translator || ! Ptv_Translator::is_available()) {
+			if (Ptv_Settings::get('translation_enabled') && ! Ptv_Translator::is_available()) {
+				self::log($state, 'Translate: skipped, Polylang Pro machine translation is not enabled.');
+			}
+			return true;
+		}
+		$languages = array_values(array_diff(Ptv_Translator::target_languages(), array('fi')));
+		if (! $languages) {
+			return true;
+		}
+
+		if ($state['translate_index'] === 0 && ! $state['translate_queue']) {
+			foreach ($languages as $lang) {
+				$label_result = $translator->ensure_labels($lang);
+				if (is_wp_error($label_result)) {
+					self::log($state, 'Translate labels (' . $lang . '): ' . $label_result->get_error_message());
+				}
+			}
+			$state['translate_queue'] = self::translate_queue($state);
+			self::log($state, sprintf('Translate: %d entities queued for %s.', count($state['translate_queue']), implode(', ', $languages)));
+			if (! $state['translate_queue']) {
+				return true;
+			}
+		}
+
+		$item = $state['translate_queue'][$state['translate_index']] ?? null;
+		if ($item === null) {
+			self::log($state, sprintf('Translate: %d entities translated, %d characters sent.', $state['counts']['translated'], $state['mt_chars'] + $translator->chars_used()));
+			// chars_used() is cumulative for this translator; take_chars() in work() keeps the state total exact.
+			return true;
+		}
+		[$post_type, $post_id] = $item;
+		$result = $translator->translate_entity($post_type, (int) $post_id, $languages);
+		if (is_wp_error($result)) {
+			self::log($state, sprintf('Translate (%s #%d): %s', $post_type, $post_id, $result->get_error_message()));
+			if (in_array($result->get_error_code(), array('ptv_mt_budget', 'ptv_mt_unavailable', 'pll_deepl_quota_exceeded', 'pll_deepl_authentication_failure'), true)) {
+				self::log($state, 'Translate: stopped for this run.');
+				return true;
+			}
+			$state['errors']++;
+			if ($state['errors'] >= 5) {
+				self::log($state, 'Translate: too many errors, stopped for this run.');
+				return true;
+			}
+		} elseif ($result['translated'] > 0) {
+			$state['counts']['translated']++;
+		}
+		$state['translate_index']++;
+		return false;
+	}
+
+	/**
+	 * @return array[] [post_type, post_id] pairs: services first, then their channels and GDs.
+	 */
+	private static function translate_queue(array $state): array
+	{
+		$scope       = (string) Ptv_Settings::get('translation_scope');
+		$service_ids = $scope === 'all' ? array_keys($state['service_ids']) : Ptv_Translator::services_used_in_blocks();
+		$queue       = array();
+		$seen        = array();
+		foreach ($service_ids as $service_id) {
+			$post_id = (int) ($state['service_ids'][$service_id] ?? Ptv_Store::find_post_id(Ptv_Store::CPT_SERVICE, $service_id));
+			if (! $post_id) {
+				continue;
+			}
+			$queue[] = array(Ptv_Store::CPT_SERVICE, $post_id);
+			$data    = Ptv_Store::get_data($post_id);
+			if (! empty($data['generalDescriptionContentId'])) {
+				$gd = Ptv_Store::find_post_id(Ptv_Store::CPT_GD, (string) $data['generalDescriptionContentId']);
+				if ($gd && empty($seen['gd' . $gd])) {
+					$queue[]           = array(Ptv_Store::CPT_GD, $gd);
+					$seen['gd' . $gd] = true;
+				}
+			}
+			foreach (Ptv_Store::get_connections($post_id) as $connection) {
+				$ch = Ptv_Store::find_post_id(Ptv_Store::CPT_CHANNEL, (string) ($connection['serviceChannelContentId'] ?? ''));
+				if ($ch && empty($seen['ch' . $ch])) {
+					$queue[]           = array(Ptv_Store::CPT_CHANNEL, $ch);
+					$seen['ch' . $ch] = true;
+				}
+			}
+		}
+		return $queue;
+	}
+
 	private static function step_cleanup(array &$state): bool
 	{
 		$deleted  = Ptv_Store::delete_stale(Ptv_Store::CPT_SERVICE, $state['run']);
@@ -448,24 +754,5 @@ final class Ptv_Sync
 		$state['counts']['deleted'] = $deleted;
 		self::log($state, sprintf('Cleanup: %d stale posts deleted.', $deleted));
 		return true;
-	}
-
-	/**
-	 * Record an API error. Transient errors are retried a few times, then the
-	 * run is aborted so stale data is never deleted on a partial sync.
-	 */
-	private static function fail(array &$state, string $what, WP_Error $error): bool
-	{
-		$state['errors']++;
-		self::log($state, sprintf('Error (%s): %s', $what, $error->get_error_message()));
-		$status = (int) ($error->get_error_data()['status'] ?? 0);
-		if ($state['errors'] >= 5 || in_array($status, array(401, 403), true)) {
-			$state['status'] = 'error';
-			self::log($state, 'Sync aborted. Existing local data was kept.');
-			wp_clear_scheduled_hook(self::CRON_TICK);
-			return true;
-		}
-		sleep(2);
-		return false;
 	}
 }
