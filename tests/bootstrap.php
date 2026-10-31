@@ -109,6 +109,7 @@ final class Ptv_Store
 	}
 }
 
+require_once __DIR__ . '/../includes/class-ptv-translator.php';
 require_once __DIR__ . '/../includes/class-ptv-renderer.php';
 
 /* ------------------------------------------------------------ tiny runner */

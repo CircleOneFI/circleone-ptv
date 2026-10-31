@@ -199,3 +199,30 @@ test('renderer: permit extra fields are shown', function () {
 	assert_contains('Määräaika', $html);
 	assert_not_contains('Voimassaoloaika', $html, 'empty field renders nothing');
 });
+
+test('renderer: machine translated hour headings and connection texts appear on uk page', function () {
+	$f = ptv_fixture();
+	$conns = $f['connections'];
+	$conns[0]['languageVersions'] = array('fi' => array('description' => 'Vain tiistaisin.', 'contactPhoneNumbers' => array(), 'contactEmails' => array(), 'contactWebPages' => array(), 'contactFaxNumbers' => array(), 'chargeTypeAdditionalInformation' => null));
+	Ptv_Store::set_connections_for($f['service']['contentId'], $conns);
+	Ptv_Store::put_mt(Ptv_Store::CPT_SERVICE, $f['service']['contentId'], array('uk' => array(
+		'fields' => array('name' => 'Бібліотека'),
+		'connections' => array($f['location']['contentId'] => array('fields' => array('description' => '<p>Тільки по вівторках.</p>'), 'maps' => array())),
+	)));
+	$loc = $f['location'];
+	$loc['serviceHours']['hours'][0]['heading'] = array('fi' => 'Talviaika');
+	$loc['languageVersions']['fi']['contactPhoneNumbers'][0]['additionalInformation'] = 'Neuvonta';
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $loc);
+	Ptv_Store::put_mt(Ptv_Store::CPT_CHANNEL, $loc['contentId'], array('uk' => array(
+		'fields' => array('name' => 'Головна бібліотека', 'contactPhoneNumbers' => array(array('type' => 'DomesticPhone', 'number' => '044 701 5800', 'chargeType' => 'Charged', 'chargeDescription' => null, 'additionalInformation' => 'Довідка')), 'contactEmails' => array(), 'contactWebPages' => array(), 'contactFaxNumbers' => array()),
+		'maps' => array('serviceHours.hours.0.heading' => 'Зимовий час'),
+	)));
+	$GLOBALS['ptv_test_locale'] = 'uk';
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	$GLOBALS['ptv_test_locale'] = 'fi';
+	assert_contains('Головна бібліотека', $html);
+	assert_contains('Зимовий час', $html, 'hour heading from maps');
+	assert_contains('Довідка', $html, 'nested phone info from fields');
+	assert_contains('Тільки по вівторках.', $html, 'connection description from service mt');
+	assert_not_contains('Talviaika', $html);
+});

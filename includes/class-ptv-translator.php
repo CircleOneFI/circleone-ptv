@@ -5,10 +5,20 @@
  *
  * See docs/adr/0003. The plugin has no DeepL key of its own: it asks Polylang
  * Pro for the active machine translation service. Translations are stored per
- * entity in post meta (`_ptv_mt`) keyed by language, with a hash of each source
- * text so unchanged texts are never sent again. Formatted (Markdown) fields are
- * converted to HTML before translation because the client uses DeepL's HTML
- * tag handling; the stored translation is therefore HTML.
+ * entity in post meta (`_ptv_mt`) keyed by language:
+ *
+ *   lang => [
+ *     'fields'      => translated copy of the source language version (rich fields as HTML),
+ *     'maps'        => path => text, for {fi: ..} language maps outside the language version
+ *                      (service hour headings, address additional information, ...),
+ *     'hashes'      => key/path => md5 of the source text, so unchanged texts are never resent,
+ *     'connections' => channel content id => ['fields', 'maps', 'hashes'] for a service's connections,
+ *     'source', 'translated_at'
+ *   ]
+ *
+ * Ptv_Lang::pick_version() serves 'fields'; Ptv_Translator::apply() injects
+ * 'maps' and connection translations into the data before rendering so
+ * Ptv_Lang::pick_text() finds them like any PTV language.
  *
  * @package WpPtvBlocks
  */
@@ -19,25 +29,68 @@ if (! defined('ABSPATH')) {
 
 final class Ptv_Translator
 {
-	/** Plain text fields per entity type, in display order. */
+	public const CONNECTION = 'connection';
+
+	/** Plain text fields of a language version, per entity type. */
 	private const PLAIN_FIELDS = array(
 		Ptv_Store::CPT_SERVICE => array('name', 'alternativeName', 'summary'),
 		Ptv_Store::CPT_GD      => array('name'),
 		Ptv_Store::CPT_CHANNEL => array('name', 'alternativeName', 'summary'),
+		self::CONNECTION       => array(),
 	);
 
-	/** Markdown fields per entity type. */
+	/** Markdown fields of a language version. */
 	private const RICH_FIELDS = array(
 		Ptv_Store::CPT_SERVICE => array('description', 'userInstructions', 'conditions', 'chargeTypeAdditionalInformation', 'processingTimeAdditionalInformation', 'deadlineAdditionalInformation', 'validityTimeAdditionalInformation'),
 		Ptv_Store::CPT_GD      => array('description', 'userInstructions', 'conditions', 'chargeTypeAdditionalInformation', 'backgroundDescription'),
 		Ptv_Store::CPT_CHANNEL => array('description'),
+		self::CONNECTION       => array('description', 'chargeTypeAdditionalInformation'),
 	);
 
-	/** Fields copied without translation so the machine version is complete. */
-	private const COPY_FIELDS = array(
-		Ptv_Store::CPT_SERVICE => array('legislationLinks', 'freelyAssignedKeywords', 'voucher'),
-		Ptv_Store::CPT_GD      => array('legislationLinks', 'freelyAssignedKeywords'),
-		Ptv_Store::CPT_CHANNEL => array('isAlternativeNamePrimary', 'accessibilityClassificationLevel', 'webAddress', 'attachmentLinks', 'supportEmails', 'supportPhoneNumbers', 'contactEmails', 'contactFaxNumbers', 'contactWebPages', 'contactPhoneNumbers', 'phoneNumbers', 'formIdentifier', 'formFiles'),
+	/** Plain strings nested inside a language version, as dotted paths with * wildcards. */
+	private const NESTED_FIELDS = array(
+		Ptv_Store::CPT_SERVICE => array('legislationLinks.*.name'),
+		Ptv_Store::CPT_GD      => array('legislationLinks.*.name'),
+		Ptv_Store::CPT_CHANNEL => array(
+			'contactPhoneNumbers.*.additionalInformation', 'contactPhoneNumbers.*.chargeDescription',
+			'supportPhoneNumbers.*.additionalInformation', 'supportPhoneNumbers.*.chargeDescription',
+			'phoneNumbers.*.additionalInformation', 'phoneNumbers.*.chargeDescription',
+			'contactFaxNumbers.*.additionalInformation', 'contactFaxNumbers.*.chargeDescription',
+			'attachmentLinks.*.name', 'attachmentLinks.*.additionalInformation',
+			'webAddress.name', 'contactWebPages.*.name', 'formFiles.*.name',
+		),
+		self::CONNECTION       => array(
+			'contactPhoneNumbers.*.additionalInformation', 'contactPhoneNumbers.*.chargeDescription',
+			'contactFaxNumbers.*.additionalInformation', 'contactFaxNumbers.*.chargeDescription',
+			'contactWebPages.*.name', 'contactWebPages.*.additionalInformation',
+		),
+	);
+
+	/** Language maps ({fi: "..", sv: ".."}) outside the language version, as dotted paths. */
+	private const MAP_FIELDS = array(
+		Ptv_Store::CPT_SERVICE => array(),
+		Ptv_Store::CPT_GD      => array(),
+		Ptv_Store::CPT_CHANNEL => array(
+			'serviceHours.hours.*.heading',
+			'serviceHours.hours.*.additionalInformation',
+			'serviceHours.hours.*.weeklyHours.*.hours.*.additionalInformation',
+			'serviceHours.holidayServiceHours.holidays.*.hours.*.additionalInformation',
+			'location.streetAddresses.*.additionalInformation',
+			'location.otherAddresses.*.additionalInformation',
+			'contactAddresses.streetAddresses.*.additionalInformation',
+			'contactAddresses.postOfficeBoxAddresses.*.additionalInformation',
+			'deliveryAddresses.*.additionalInformation',
+			'deliveryAddresses.*.recipient',
+			'deliveryAddresses.*.deliveryInformation',
+		),
+		self::CONNECTION       => array(
+			'serviceHours.hours.*.heading',
+			'serviceHours.hours.*.additionalInformation',
+			'serviceHours.hours.*.weeklyHours.*.hours.*.additionalInformation',
+			'serviceHours.holidayServiceHours.holidays.*.hours.*.additionalInformation',
+			'contactAddresses.streetAddresses.*.additionalInformation',
+			'contactAddresses.postOfficeBoxAddresses.*.additionalInformation',
+		),
 	);
 
 	private int $chars_used  = 0;
@@ -52,7 +105,7 @@ final class Ptv_Translator
 
 	public function __construct(?int $budget = null)
 	{
-		$this->budget = $budget ?? (int) Ptv_Settings::get('translation_char_budget');
+		$this->budget  = $budget ?? (int) Ptv_Settings::get('translation_char_budget');
 		$this->service = self::active_service();
 		if (! $this->service) {
 			$this->unavailable = new WP_Error('ptv_mt_unavailable', 'Polylang Pro machine translation (DeepL) is not enabled.');
@@ -77,14 +130,13 @@ final class Ptv_Translator
 			if (! $factory->is_enabled()) {
 				return null;
 			}
-			$service = $factory->get_active_service();
-			return $service ?: null;
+			return $factory->get_active_service() ?: null;
 		} catch (Throwable $e) {
 			return null;
 		}
 	}
 
-	/** DeepL usage as reported by the service: ['character_count' => int, 'character_limit' => int] or WP_Error. */
+	/** DeepL usage: ['character_count' => int, 'character_limit' => int] or WP_Error. */
 	public static function usage()
 	{
 		$service = self::active_service();
@@ -102,7 +154,7 @@ final class Ptv_Translator
 	/** Characters sent since the last call; resets the counter but not the budget. */
 	public function take_chars(): int
 	{
-		$chars = $this->chars_used - $this->chars_taken;
+		$chars             = $this->chars_used - $this->chars_taken;
 		$this->chars_taken = $this->chars_used;
 		return $chars;
 	}
@@ -112,28 +164,16 @@ final class Ptv_Translator
 		return $this->requests;
 	}
 
-	public function budget_left(): int
-	{
-		return $this->budget > 0 ? max(0, $this->budget - $this->chars_used) : PHP_INT_MAX;
-	}
-
 	/* ------------------------------------------------------------ targets */
 
-	/**
-	 * Site languages that need machine translation: every Polylang language
-	 * except PTV languages for which... no, except nothing: a PTV language the
-	 * entity lacks still needs translation. The per-entity check happens in
-	 * translate_entity().
-	 *
-	 * @return string[]
-	 */
+	/** @return string[] Site languages (Polylang) or the site language. */
 	public static function target_languages(): array
 	{
 		return Ptv_Lang::site_languages();
 	}
 
 	/**
-	 * Content ids of services referenced by ptv/service blocks in published content.
+	 * Content ids of services referenced by ptv/service blocks in content.
 	 *
 	 * @return string[]
 	 */
@@ -156,10 +196,58 @@ final class Ptv_Translator
 		return array_keys($ids);
 	}
 
+	/* ------------------------------------------------------------ apply at render time */
+
+	/**
+	 * Inject stored map translations into entity data so language maps carry
+	 * every machine translated language next to PTV's own.
+	 */
+	public static function apply(array $data, array $mt): array
+	{
+		foreach ($mt as $lang => $entry) {
+			foreach ((array) ($entry['maps'] ?? array()) as $path => $text) {
+				$keys = explode('.', (string) $path);
+				$map  = self::get_path($data, $keys);
+				if (is_array($map) && ! isset($map[$lang])) {
+					$map[$lang] = $text;
+					self::set_path($data, $keys, $map);
+				}
+			}
+		}
+		return $data;
+	}
+
+	/**
+	 * Inject a connection's machine translations (stored on the service).
+	 */
+	public static function apply_connection(array $connection, array $service_mt): array
+	{
+		$channel_id = (string) ($connection['serviceChannelContentId'] ?? '');
+		foreach ($service_mt as $lang => $entry) {
+			$c = $entry['connections'][$channel_id] ?? null;
+			if (! is_array($c)) {
+				continue;
+			}
+			if (! empty($c['fields']) && empty($connection['languageVersions'][$lang])) {
+				$connection['languageVersions'][$lang] = $c['fields'] + array('_machine' => true);
+			}
+			foreach ((array) ($c['maps'] ?? array()) as $path => $text) {
+				$keys = explode('.', (string) $path);
+				$map  = self::get_path($connection, $keys);
+				if (is_array($map) && ! isset($map[$lang])) {
+					$map[$lang] = $text;
+					self::set_path($connection, $keys, $map);
+				}
+			}
+		}
+		return $connection;
+	}
+
 	/* ------------------------------------------------------------ translation */
 
 	/**
-	 * Translate one stored entity into every target language it lacks.
+	 * Translate one stored entity (and, for services, its connections) into
+	 * every target language it lacks.
 	 *
 	 * @return array{translated:int, skipped:int, chars:int}|WP_Error
 	 */
@@ -172,33 +260,58 @@ final class Ptv_Translator
 		if (! $data) {
 			return new WP_Error('ptv_mt_no_data', 'Entity has no data.');
 		}
-		$versions = $data['languageVersions'] ?? array();
-		$source   = $this->source_language($versions);
-		if ($source === null) {
-			return array('translated' => 0, 'skipped' => 0, 'chars' => 0);
-		}
-		$mt      = Ptv_Store::get_mt($post_id);
-		$changed = false;
-		$stats   = array('translated' => 0, 'skipped' => 0, 'chars' => 0);
+		$versions    = (array) ($data['languageVersions'] ?? array());
+		$source      = self::source_language($versions);
+		$connections = $post_type === Ptv_Store::CPT_SERVICE ? Ptv_Store::get_connections($post_id) : array();
+		$mt          = Ptv_Store::get_mt($post_id);
+		$changed     = false;
+		$stats       = array('translated' => 0, 'skipped' => 0, 'chars' => 0);
 
 		foreach ($languages ?? self::target_languages() as $lang) {
-			if ($lang === $source || ! empty($versions[$lang])) {
-				// Human written version exists (or it is the source language). Drop stale MT.
-				if (isset($mt[$lang])) {
+			if ($source === null || $lang === $source || ! empty($versions[$lang])) {
+				// Human written version exists (or nothing to translate). Drop stale MT.
+				if (isset($mt[$lang]) && ($source === null || $lang === $source || ! empty($versions[$lang]))) {
 					unset($mt[$lang]);
 					$changed = true;
 				}
 				continue;
 			}
-			$result = $this->translate_version($post_type, $versions[$source], $source, $lang, $mt[$lang] ?? array());
+			$entry = $mt[$lang] ?? array();
+			$sent  = 0;
+
+			$result = $this->translate_unit($post_type, $data, $versions[$source], $source, $lang, $entry);
 			if (is_wp_error($result)) {
-				if ($changed) {
-					Ptv_Store::set_mt($post_id, $mt);
-				}
-				return $result;
+				return $this->bail($post_id, $mt, $changed, $result);
 			}
-			[$entry, $sent] = $result;
-			if ($sent > 0 || ! isset($mt[$lang])) {
+			[$entry, $n] = $result;
+			$sent       += $n;
+
+			$entry['connections'] = array();
+			foreach ($connections as $connection) {
+				$channel_id = (string) ($connection['serviceChannelContentId'] ?? '');
+				$cversions  = (array) ($connection['languageVersions'] ?? array());
+				$csource    = self::source_language($cversions, false);
+				$existing   = $mt[$lang]['connections'][$channel_id] ?? array();
+				if ($channel_id === '' || ! empty($cversions[$lang])) {
+					continue;
+				}
+				$cresult = $this->translate_unit(self::CONNECTION, $connection, $csource ? $cversions[$csource] : array(), $csource ?? $source, $lang, $existing);
+				if (is_wp_error($cresult)) {
+					return $this->bail($post_id, $mt, $changed, $cresult);
+				}
+				[$centry, $cn] = $cresult;
+				if ($centry['fields'] || $centry['maps']) {
+					$entry['connections'][$channel_id] = $centry;
+				}
+				$sent += $cn;
+			}
+			if (! $entry['connections']) {
+				unset($entry['connections']);
+			}
+
+			$entry['source']        = $source;
+			$entry['translated_at'] = $sent > 0 ? time() : ($mt[$lang]['translated_at'] ?? time());
+			if ($sent > 0 || ! isset($mt[$lang]) || $mt[$lang] != $entry) {
 				$mt[$lang] = $entry;
 				$changed   = true;
 			}
@@ -212,100 +325,117 @@ final class Ptv_Translator
 		return $stats;
 	}
 
-	/**
-	 * Build (or refresh) the machine translated version of one language.
-	 *
-	 * @param array $existing Previous MT entry for this language (fields + hashes).
-	 * @return array{0: array, 1: int}|WP_Error [entry, chars sent]
-	 */
-	private function translate_version(string $post_type, array $version, string $source, string $target, array $existing)
+	private function bail(int $post_id, array $mt, bool $changed, WP_Error $error): WP_Error
 	{
-		$fields  = $existing['fields'] ?? array();
-		$hashes  = $existing['hashes'] ?? array();
-		$pending = array(); // key => source text (HTML for rich fields)
+		if ($changed) {
+			Ptv_Store::set_mt($post_id, $mt);
+		}
+		return $error;
+	}
 
-		foreach (self::PLAIN_FIELDS[$post_type] ?? array() as $key) {
+	/**
+	 * Translate one unit: a language version (fields, nested strings) plus the
+	 * language maps in the surrounding data.
+	 *
+	 * @return array{0: array{fields: array, maps: array, hashes: array}, 1: int}|WP_Error [entry, chars sent]
+	 */
+	private function translate_unit(string $type, array $data, array $version, string $source, string $target, array $existing)
+	{
+		$fields  = (array) ($existing['fields'] ?? array());
+		$maps    = (array) ($existing['maps'] ?? array());
+		$nested  = (array) ($existing['nested'] ?? array()); // path => translated string inside the version
+		$hashes  = (array) ($existing['hashes'] ?? array());
+		$pending = array(); // key => [kind, source text]
+
+		foreach (self::PLAIN_FIELDS[$type] ?? array() as $key) {
 			$text = $version[$key] ?? null;
 			if (! is_string($text) || trim($text) === '') {
 				unset($fields[$key], $hashes[$key]);
 				continue;
 			}
-			$hash = md5($text);
-			if (($hashes[$key] ?? '') !== $hash || ! isset($fields[$key])) {
-				$pending[$key] = $text;
-				$hashes[$key]  = $hash;
+			if (($hashes[$key] ?? '') !== md5($text) || ! isset($fields[$key])) {
+				$pending[$key] = array('field', $text);
+				$hashes[$key]  = md5($text);
 			}
 		}
-		foreach (self::RICH_FIELDS[$post_type] ?? array() as $key) {
+		foreach (self::RICH_FIELDS[$type] ?? array() as $key) {
 			$text = $version[$key] ?? null;
-			if ($key === 'description' && $post_type === Ptv_Store::CPT_SERVICE) {
-				// The renderer drops a summary repeated at the start of the description; do the same before translating.
+			if ($key === 'description' && $type === Ptv_Store::CPT_SERVICE) {
 				$text = Ptv_Renderer::strip_leading_summary($text, $version['summary'] ?? null);
 			}
 			if (! is_string($text) || trim($text) === '') {
 				unset($fields[$key], $hashes[$key]);
 				continue;
 			}
-			$hash = md5($text);
-			if (($hashes[$key] ?? '') !== $hash || ! isset($fields[$key])) {
-				$pending[$key] = Ptv_Markdown::to_html($text);
-				$hashes[$key]  = $hash;
+			if (($hashes[$key] ?? '') !== md5($text) || ! isset($fields[$key])) {
+				$pending[$key] = array('field', Ptv_Markdown::to_html($text));
+				$hashes[$key]  = md5($text);
 			}
 		}
-		foreach (self::COPY_FIELDS[$post_type] ?? array() as $key) {
-			if (array_key_exists($key, $version)) {
-				$fields[$key] = $version[$key];
+		// Everything else in the version is copied so the machine version is complete.
+		foreach ($version as $key => $value) {
+			if (! in_array($key, self::PLAIN_FIELDS[$type] ?? array(), true) && ! in_array($key, self::RICH_FIELDS[$type] ?? array(), true) && $key[0] !== '_') {
+				$fields[$key] = $value;
 			}
 		}
-		// Link names are short and worth translating.
-		foreach (array('legislationLinks', 'attachmentLinks') as $key) {
-			if (! empty($version[$key]) && is_array($version[$key])) {
-				foreach ($version[$key] as $i => $link) {
-					if (is_array($link) && ! empty($link['name'])) {
-						$pkey = $key . '.' . $i . '.name';
-						$hash = md5((string) $link['name']);
-						if (($hashes[$pkey] ?? '') !== $hash) {
-							$pending[$pkey] = (string) $link['name'];
-							$hashes[$pkey]  = $hash;
-						}
-					}
+		foreach (self::NESTED_FIELDS[$type] ?? array() as $pattern) {
+			foreach (self::collect($version, explode('.', $pattern)) as [$keys, $text]) {
+				if (! is_string($text) || trim($text) === '') {
+					continue;
+				}
+				$path = implode('.', $keys);
+				if (($hashes['n:' . $path] ?? '') === md5($text) && isset($nested[$path])) {
+					self::set_path($fields, $keys, $nested[$path]); // re-apply cached translation over the copied source
+					continue;
+				}
+				$pending['n:' . $path]  = array('nested', $text);
+				$hashes['n:' . $path]   = md5($text);
+			}
+		}
+		foreach (self::MAP_FIELDS[$type] ?? array() as $pattern) {
+			foreach (self::collect($data, explode('.', $pattern)) as [$keys, $map]) {
+				if (! is_array($map)) {
+					continue;
+				}
+				$text = Ptv_Lang::pick_text($map, $source);
+				$path = implode('.', $keys);
+				if ($text === '' || ! empty($map[$target])) {
+					unset($maps[$path], $hashes['m:' . $path]);
+					continue;
+				}
+				if (($hashes['m:' . $path] ?? '') !== md5($text) || ! isset($maps[$path])) {
+					$pending['m:' . $path] = array('map', $text);
+					$hashes['m:' . $path] = md5($text);
 				}
 			}
 		}
 
 		$sent = 0;
 		if ($pending) {
-			$sent = array_sum(array_map('strlen', $pending));
+			$sent = array_sum(array_map(static fn($p) => strlen($p[1]), $pending));
 			if ($this->budget > 0 && $this->chars_used + $sent > $this->budget) {
 				return new WP_Error('ptv_mt_budget', sprintf('Translation budget exhausted (%d of %d characters used).', $this->chars_used, $this->budget));
 			}
-			$translated = $this->translate_strings(array_values($pending), $source, $target);
+			$translated = $this->translate_strings(array_map(static fn($p) => $p[1], array_values($pending)), $source, $target);
 			if (is_wp_error($translated)) {
 				return $translated;
 			}
 			$this->chars_used += $sent;
-			foreach (array_keys($pending) as $i => $key) {
-				$value = (string) ($translated[$i] ?? '');
-				if (str_contains($key, '.')) {
-					[$list, $index, $prop] = explode('.', $key, 3);
-					if (isset($fields[$list][(int) $index])) {
-						$fields[$list][(int) $index][$prop] = $value;
-					}
-				} else {
+			$i = 0;
+			foreach ($pending as $key => [$kind, $_]) {
+				$value = (string) ($translated[$i++] ?? '');
+				if ($kind === 'field') {
 					$fields[$key] = $value;
+				} elseif ($kind === 'nested') {
+					$nested[substr($key, 2)] = $value;
+					self::set_path($fields, explode('.', substr($key, 2)), $value);
+				} else {
+					$maps[substr($key, 2)] = $value;
 				}
 			}
 		}
 
-		return array(
-			array(
-				'fields'        => $fields,
-				'hashes'        => $hashes,
-				'source'        => $source,
-				'translated_at' => $sent > 0 ? time() : ($existing['translated_at'] ?? time()),
-			),
-			$sent,
-		);
+		return array(array('fields' => $fields, 'maps' => $maps, 'nested' => $nested, 'hashes' => $hashes), $sent);
 	}
 
 	/**
@@ -376,10 +506,10 @@ final class Ptv_Translator
 	/* ------------------------------------------------------------ helpers */
 
 	/** Prefer Finnish as source, then any PTV language present. */
-	private function source_language(array $versions): ?string
+	public static function source_language(array $versions, bool $require_name = true): ?string
 	{
 		foreach (array_merge(array('fi'), Ptv_Lang::PTV_LANGUAGES) as $lang) {
-			if (! empty($versions[$lang]['name'])) {
+			if (! empty($versions[$lang]) && is_array($versions[$lang]) && (! $require_name || ! empty($versions[$lang]['name']))) {
 				return $lang;
 			}
 		}
@@ -391,5 +521,61 @@ final class Ptv_Translator
 	{
 		$language = PLL()->model->get_language($slug);
 		return $language ?: null;
+	}
+
+	/**
+	 * Collect values matching a dotted pattern with * wildcards.
+	 *
+	 * @return array<int, array{0: string[], 1: mixed}> [path keys, value] pairs.
+	 */
+	public static function collect(array $data, array $pattern, array $prefix = array()): array
+	{
+		if (! $pattern) {
+			return array(array($prefix, $data));
+		}
+		$segment = array_shift($pattern);
+		$found   = array();
+		if ($segment === '*') {
+			foreach ($data as $key => $value) {
+				if (! $pattern) {
+					$found[] = array(array_merge($prefix, array((string) $key)), $value);
+				} elseif (is_array($value)) {
+					$found = array_merge($found, self::collect($value, $pattern, array_merge($prefix, array((string) $key))));
+				}
+			}
+			return $found;
+		}
+		if (! array_key_exists($segment, $data)) {
+			return array();
+		}
+		if (! $pattern) {
+			return array(array(array_merge($prefix, array($segment)), $data[$segment]));
+		}
+		return is_array($data[$segment]) ? self::collect($data[$segment], $pattern, array_merge($prefix, array($segment))) : array();
+	}
+
+	/** @return mixed|null */
+	public static function get_path(array $data, array $keys)
+	{
+		$cursor = $data;
+		foreach ($keys as $key) {
+			if (! is_array($cursor) || ! array_key_exists($key, $cursor)) {
+				return null;
+			}
+			$cursor = $cursor[$key];
+		}
+		return $cursor;
+	}
+
+	public static function set_path(array &$data, array $keys, $value): void
+	{
+		$cursor = &$data;
+		foreach ($keys as $key) {
+			if (! isset($cursor[$key]) || ! is_array($cursor[$key])) {
+				$cursor[$key] = array();
+			}
+			$cursor = &$cursor[$key];
+		}
+		$cursor = $value;
 	}
 }

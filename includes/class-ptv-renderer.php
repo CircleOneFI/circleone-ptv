@@ -57,13 +57,16 @@ final class Ptv_Renderer
 		if (! $entity) {
 			return self::notice(Ptv_Lang::label('service_not_found', $lang), $wrapper_attributes);
 		}
-		$service = $entity['data'];
+		$service = Ptv_Translator::apply($entity['data'], $entity['mt']);
 
 		$gd = null;
 		if (! empty($service['generalDescriptionContentId'])) {
 			$gd = Ptv_Store::get_entity(Ptv_Store::CPT_GD, (string) $service['generalDescriptionContentId']);
 		}
-		$connections = Ptv_Store::get_connections($entity['post_id']);
+		$connections = array();
+		foreach (Ptv_Store::get_connections($entity['post_id']) as $connection) {
+			$connections[] = Ptv_Translator::apply_connection($connection, $entity['mt']);
+		}
 
 		$html = self::render_service($service, $gd ? $gd['data'] : null, $connections, $atts, $lang, $entity['mt'], $gd ? $gd['mt'] : array());
 		return '<div ' . $wrapper_attributes . '>' . $html . '</div>';
@@ -245,7 +248,7 @@ final class Ptv_Renderer
 			if (! $entity) {
 				continue;
 			}
-			$channel = $entity['data'];
+			$channel = Ptv_Translator::apply($entity['data'], $entity['mt']);
 			$type    = (string) ($channel['serviceChannelType'] ?? '');
 			if (! isset($groups[$type]) || ! in_array($type, $allowed, true)) {
 				continue;
