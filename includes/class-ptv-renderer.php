@@ -438,9 +438,6 @@ final class Ptv_Renderer
 		if ($chmeta !== '') {
 			$body .= '<ul class="ptv-channel__requirements">' . $chmeta . '</ul>';
 		}
-		if ($atts['showServiceLanguages'] && ! empty($channel['serviceLanguages'])) {
-			$body .= self::meta_line('service_languages', self::language_names((array) $channel['serviceLanguages'], $lang), $lang);
-		}
 
 		// Connection description supplements the channel.
 		if (! empty($xv['description'])) {
@@ -465,6 +462,9 @@ final class Ptv_Renderer
 		}
 
 		$rows = array();
+		if ($atts['showServiceLanguages'] && ! empty($channel['serviceLanguages'])) {
+			$rows[] = self::row('service_languages', 'languages', esc_html(self::language_names((array) $channel['serviceLanguages'], $lang)));
+		}
 		if ($type === 'ServiceLocation') {
 			$rows = array_merge(
 				$rows,

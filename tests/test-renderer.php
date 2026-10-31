@@ -311,7 +311,7 @@ test('renderer: e-service requirements and accessibility level are shown', funct
 	assert_contains('Vaatii tunnistautumisen', $html);
 	assert_contains('Vaatii sähköisen allekirjoituksen', $html);
 	assert_contains('Täyttää saavutettavuusvaatimukset osittain', $html);
-	assert_contains('Palvelukielet</span> suomi', $html);
+	assert_contains('<dt class="ptv-label">Palvelukielet</dt><dd class="ptv-contact ptv-contact--languages">suomi</dd>', $html, 'channel languages are the first contact row');
 });
 
 test('renderer: other responsible organisations and producers are listed', function () {
