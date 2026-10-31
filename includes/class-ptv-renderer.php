@@ -496,7 +496,7 @@ final class Ptv_Renderer
 			}
 			$info = Ptv_Lang::pick_text($address['additionalInformation'] ?? null, $lang);
 			$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</span> '
-				. '<a href="' . esc_url('https://www.google.com/maps/search/?api=1&query=' . rawurlencode($text)) . '" rel="noopener" target="_blank">' . esc_html($text) . '</a>'
+				. self::link('https://www.google.com/maps/search/?api=1&query=' . rawurlencode($text), $text)
 				. ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : '')
 				. '</div>';
 		}
@@ -659,7 +659,12 @@ final class Ptv_Renderer
 		if ($safe_url === '') {
 			return esc_html($text);
 		}
-		return '<a href="' . $safe_url . '"' . ($class !== '' ? ' class="' . esc_attr($class) . '"' : '') . ' rel="noopener">' . esc_html($text !== '' ? $text : $url) . '</a>';
+		// Web links leave the site, so they open in a new tab with a safe rel. mailto: and tel: stay put.
+		$external = (bool) preg_match('#^https?://#i', $safe_url);
+		return '<a href="' . $safe_url . '"'
+			. ($class !== '' ? ' class="' . esc_attr($class) . '"' : '')
+			. ($external ? ' target="_blank" rel="noopener noreferrer"' : '')
+			. '>' . esc_html($text !== '' ? $text : $url) . '</a>';
 	}
 
 	private static function notice(string $message, string $wrapper_attributes): string

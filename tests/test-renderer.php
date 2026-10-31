@@ -97,7 +97,7 @@ test('renderer: only connected channels, grouped and ordered', function () {
 	assert_contains('(pvm/mpm)', $html);
 	assert_contains('mailto:kirjasto@pori.fi', $html);
 	assert_contains('ma 9.00–20.00', $html);
-	assert_contains('class="ptv-button" rel="noopener">Siirry verkkoasiointiin</a>', $html);
+	assert_contains('class="ptv-button" target="_blank" rel="noopener noreferrer">Siirry verkkoasiointiin</a>', $html);
 });
 
 test('renderer: connection hours and contacts override channel', function () {
@@ -223,4 +223,23 @@ test('renderer: machine translated hour headings and connection texts appear on 
 	assert_contains('Довідка', $html, 'nested phone info from fields');
 	assert_contains('Тільки по вівторках.', $html, 'connection description from service mt');
 	assert_not_contains('Talviaika', $html);
+});
+
+test('renderer: every external link opens in a new tab with a safe rel', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'showLegislation' => true), '');
+	preg_match_all('/<a\s[^>]*>/', $html, $m);
+	$links = $m[0];
+	if (count($links) < 4) {
+		throw new RuntimeException('fixture should render several links, got ' . count($links));
+	}
+	foreach ($links as $tag) {
+		$is_web = (bool) preg_match('/href="https?:/', $tag);
+		if ($is_web) {
+			assert_contains('target="_blank"', $tag, 'web link opens in a new tab');
+			assert_contains('rel="noopener noreferrer"', $tag, 'web link has a safe rel');
+		} else {
+			assert_not_contains('target=', $tag, 'mailto/tel links stay in the same tab');
+		}
+	}
 });
