@@ -36,7 +36,7 @@ function str_starts_with_polyfill() {}
 function add_query_arg($args, $url) { return $url . '?' . http_build_query($args); }
 function wp_kses($html, $allowed) { return strip_tags((string) $html, '<' . implode('><', array_keys($allowed)) . '>'); }
 function apply_filters($hook, $value, ...$args) { return $GLOBALS['ptv_test_filters'][$hook] ?? $value; }
-$GLOBALS['ptv_test_filters'] = array();
+$GLOBALS['ptv_test_filters'] = array('ptv_log_file' => '/dev/null'); // keep Ptv_Logger quiet in tests
 $GLOBALS['ptv_test_mt'] = array(); // post_type => content_id => mt
 
 /* ---- cron, mail and misc stubs ---- */
@@ -60,6 +60,22 @@ function admin_url($path = '') { return 'http://example.test/wp-admin/' . $path;
 function wp_mkdir_p($dir) { return is_dir($dir) || mkdir($dir, 0777, true); }
 function get_post_meta($post_id, $key = '', $single = false) { return $GLOBALS['ptv_test_meta'][$post_id][$key] ?? ''; }
 $GLOBALS['ptv_test_meta'] = array();
+
+/* ---- pomo stubs (wp-includes/pomo): entries are keyed by their text, so duplicates merge ---- */
+class Translation_Entry
+{
+	public $singular = null;
+	public $translations = array();
+	public function __construct($args = array()) { foreach ($args as $k => $v) { $this->$k = $v; } }
+	public function key() { return $this->singular; }
+}
+class Translations
+{
+	public $entries = array();
+	public function add_entry($entry) { $this->entries[$entry->key()] = $entry; return true; }
+}
+/* ---- Polylang stub: only what Ptv_Translator::pll_language() needs ---- */
+function PLL() { return (object) array('model' => new class { public function get_language($slug) { return (object) array('slug' => $slug, 'locale' => $slug); } }); }
 
 class WP_Error
 {

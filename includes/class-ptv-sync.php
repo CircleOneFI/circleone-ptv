@@ -644,10 +644,21 @@ final class Ptv_Sync
 				self::log($state, 'Channel not found (skipped): ' . $channel_id);
 				return false;
 			}
+			// Transient error: keep the local copy, so cleanup does not treat it as stale.
+			self::keep_existing(Ptv_Store::CPT_CHANNEL, $channel_id, $state['run']);
 			return self::fail($state, 'service-channel/' . $channel_id, $result);
 		}
 		self::store_channel($state, $result);
 		return false;
+	}
+
+	/** Mark an existing local post as seen by this run so a full sync's cleanup keeps it. */
+	private static function keep_existing(string $post_type, string $content_id, string $run): void
+	{
+		$post_id = Ptv_Store::find_post_id($post_type, $content_id);
+		if ($post_id) {
+			Ptv_Store::touch($post_id, $run);
+		}
 	}
 
 	private static function store_channel(array &$state, array $channel): void
@@ -708,6 +719,7 @@ final class Ptv_Sync
 				self::log($state, 'General description not found (skipped): ' . $gd_id);
 				return false;
 			}
+			self::keep_existing(Ptv_Store::CPT_GD, $gd_id, $state['run']);
 			return self::fail($state, 'general-description/' . $gd_id, $result);
 		}
 		if (Ptv_Store::upsert(Ptv_Store::CPT_GD, $result, $state['run'])) {

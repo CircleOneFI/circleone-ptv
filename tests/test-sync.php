@@ -57,3 +57,45 @@ test('sync: a cancelled run is not resumed by a late tick', function () {
 	Ptv_Sync::tick();
 	assert_same('cancelled', Ptv_Sync::state()['status']);
 });
+
+test('sync: a transient channel fetch error does not delete the local channel in cleanup', function () {
+	$client = sync_setup(array(
+		'service/search'        => page(array(service('svc-1'))),
+		'connection/search'     => page(array(connection('svc-1', 'ch-1'), connection('svc-1', 'ch-2'))),
+		'service-channel/ch-1'  => new WP_Error('ptv_http_500', 'PTV API 500 for service-channel/ch-1', array('status' => 500)),
+		'service-channel/ch-2'  => channel('ch-2', 'Toimiva'),
+	));
+	// ch-1 exists locally from an earlier run.
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, channel('ch-1', 'Vanha kopio'), 'earlier-run');
+
+	Ptv_Sync::start('full', false);
+	Ptv_Sync::run_to_completion();
+
+	$state = Ptv_Sync::state();
+	assert_same('finished', $state['status']);
+	assert_same(array('ch-1', 'ch-2'), Ptv_Store::content_ids(Ptv_Store::CPT_CHANNEL), 'ch-1 kept despite the fetch error');
+	assert_same('Vanha kopio', Ptv_Store::get_by_content_id(Ptv_Store::CPT_CHANNEL, 'ch-1')['languageVersions']['fi']['name']);
+});
+
+test('sync: a channel the API reports as not found is deleted in cleanup', function () {
+	sync_setup(array(
+		'service/search'        => page(array(service('svc-1'))),
+		'connection/search'     => page(array(connection('svc-1', 'ch-1'))),
+		'service-channel/ch-1'  => new WP_Error('ptv_not_found', 'Not found', array('status' => 404)),
+	));
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, channel('ch-1'), 'earlier-run');
+	Ptv_Sync::start('full', false);
+	Ptv_Sync::run_to_completion();
+	assert_same(array(), Ptv_Store::content_ids(Ptv_Store::CPT_CHANNEL));
+});
+
+test('sync: a transient general description error keeps the local copy', function () {
+	sync_setup(array(
+		'service/search'            => page(array(array('generalDescriptionContentId' => 'gd-1') + service('svc-1', 'P'))),
+		'general-description/gd-1'  => new WP_Error('ptv_http_503', 'PTV API 503', array('status' => 503)),
+	));
+	Ptv_Store::put(Ptv_Store::CPT_GD, array('contentId' => 'gd-1', 'languageVersions' => array('fi' => array('name' => 'Pohja'))), 'earlier-run');
+	Ptv_Sync::start('full', false);
+	Ptv_Sync::run_to_completion();
+	assert_same(array('gd-1'), Ptv_Store::content_ids(Ptv_Store::CPT_GD));
+});

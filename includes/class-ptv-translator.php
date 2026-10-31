@@ -93,15 +93,15 @@ class Ptv_Translator
 		),
 	);
 
-	private int $chars_used  = 0;
-	private int $chars_taken = 0;
-	private int $requests    = 0;
-	private int $budget;
+	protected int $chars_used  = 0;
+	protected int $chars_taken = 0;
+	protected int $requests    = 0;
+	protected int $budget = 0;
 
-	/** @var object|null Polylang Pro machine translation service. */
-	private $service = null;
+	/** @var object|null Polylang Pro machine translation service (anything with get_client()). */
+	protected $service = null;
 
-	private ?WP_Error $unavailable = null;
+	protected ?WP_Error $unavailable = null;
 
 	public function __construct(?int $budget = null)
 	{
@@ -276,44 +276,59 @@ class Ptv_Translator
 				}
 				continue;
 			}
-			$entry = $mt[$lang] ?? array();
-			$sent  = 0;
+			$previous = $mt[$lang] ?? array();
+			$sent     = 0;
 
-			$result = $this->translate_unit($post_type, $data, $versions[$source], $source, $lang, $entry);
+			$result = $this->translate_unit($post_type, $data, $versions[$source], $source, $lang, $previous);
 			if (is_wp_error($result)) {
 				return $this->bail($post_id, $mt, $changed, $result);
 			}
 			[$entry, $n] = $result;
 			$sent       += $n;
 
-			$entry['connections'] = array();
+			// Store what has been paid for right away, so a failure further down
+			// (a connection, the budget) never throws away a finished translation.
+			$entry['connections']   = (array) ($previous['connections'] ?? array());
+			$entry['source']        = $source;
+			$entry['translated_at'] = $sent > 0 ? time() : ($previous['translated_at'] ?? time());
+			if ($sent > 0 || $previous != $entry) {
+				$mt[$lang] = $entry;
+				$changed   = true;
+			}
+
+			$kept_connections = array();
 			foreach ($connections as $connection) {
 				$channel_id = (string) ($connection['serviceChannelContentId'] ?? '');
 				$cversions  = (array) ($connection['languageVersions'] ?? array());
 				$csource    = self::source_language($cversions, false);
-				$existing   = $mt[$lang]['connections'][$channel_id] ?? array();
+				$existing   = $previous['connections'][$channel_id] ?? array();
 				if ($channel_id === '' || ! empty($cversions[$lang])) {
 					continue;
 				}
 				$cresult = $this->translate_unit(self::CONNECTION, $connection, $csource ? $cversions[$csource] : array(), $csource ?? $source, $lang, $existing);
 				if (is_wp_error($cresult)) {
-					return $this->bail($post_id, $mt, $changed, $cresult);
+					return $this->bail($post_id, $mt, true, $cresult);
 				}
 				[$centry, $cn] = $cresult;
 				if ($centry['fields'] || $centry['maps']) {
-					$entry['connections'][$channel_id] = $centry;
+					$kept_connections[$channel_id]        = $centry;
+					$mt[$lang]['connections'][$channel_id] = $centry;
+				}
+				if ($cn > 0) {
+					$changed = true;
 				}
 				$sent += $cn;
 			}
-			if (! $entry['connections']) {
-				unset($entry['connections']);
+			// Drop translations of connections that no longer exist.
+			if ($kept_connections != (array) ($mt[$lang]['connections'] ?? array())) {
+				$mt[$lang]['connections'] = $kept_connections;
+				$changed = true;
 			}
-
-			$entry['source']        = $source;
-			$entry['translated_at'] = $sent > 0 ? time() : ($mt[$lang]['translated_at'] ?? time());
-			if ($sent > 0 || ! isset($mt[$lang]) || $mt[$lang] != $entry) {
-				$mt[$lang] = $entry;
-				$changed   = true;
+			if (empty($mt[$lang]['connections'])) {
+				unset($mt[$lang]['connections']);
+			}
+			if ($sent > 0) {
+				$mt[$lang]['translated_at'] = time();
 			}
 			$stats['chars'] += $sent;
 			$sent > 0 ? $stats['translated']++ : $stats['skipped']++;
@@ -525,7 +540,7 @@ class Ptv_Translator
 	}
 
 	/** @return PLL_Language|null */
-	private function pll_language(string $slug)
+	protected function pll_language(string $slug)
 	{
 		$language = PLL()->model->get_language($slug);
 		return $language ?: null;

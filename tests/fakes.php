@@ -148,3 +148,43 @@ function sync_setup(array $responses, array $settings = array()): Fake_Api_Clien
 	Ptv_Sync::$translator_factory = static fn(?int $budget) => new Fake_Translator($budget);
 	return $client;
 }
+
+/**
+ * DeepL stand-in: translates every entry to "<TARGET>:<text>" and records batches.
+ */
+final class Fake_Deepl_Client
+{
+	/** @var array<int, string[]> Strings per translate() call. */
+	public array $batches = array();
+
+	public function translate(Translations $translations, $target, $source = null)
+	{
+		$batch = array();
+		foreach ($translations->entries as $entry) {
+			$batch[]              = $entry->singular;
+			$entry->translations = array(strtoupper($target->slug) . ':' . $entry->singular);
+		}
+		$this->batches[] = $batch;
+		return $translations;
+	}
+
+	public function get_usage() { return array('character_count' => 0, 'character_limit' => 500000); }
+}
+
+/** Real Ptv_Translator logic with the DeepL client replaced. */
+final class Translator_With_Fake_Deepl extends Ptv_Translator
+{
+	public Fake_Deepl_Client $deepl;
+
+	public function __construct(?int $budget = null)
+	{
+		$this->deepl   = new Fake_Deepl_Client();
+		$this->budget  = $budget ?? 0;
+		$this->service = new class($this->deepl) {
+			public function __construct(private Fake_Deepl_Client $client) {}
+			public function get_client() { return $this->client; }
+		};
+	}
+
+	public static function target_languages(): array { return array('fi', 'uk'); }
+}
