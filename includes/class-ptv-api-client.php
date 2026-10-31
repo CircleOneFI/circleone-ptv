@@ -17,9 +17,9 @@ class Ptv_Api_Client
 	/** Max number of ids per list filter; the gateway returns 400 above 20. */
 	public const ID_CHUNK = 20;
 
-	private string $base_url;
-	private string $api_key;
-	private int $timeout;
+	private readonly string $base_url;
+	private readonly string $api_key;
+	private readonly int $timeout;
 	private int $request_count = 0;
 
 	public function __construct(?string $base_url = null, ?string $api_key = null, int $timeout = 30)
