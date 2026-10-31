@@ -323,6 +323,8 @@ includes/
   class-ptv-store.php      paikallinen kopio (sisältötyypit ja meta)
   class-ptv-translator.php konekäännös Polylang Pron kautta
   class-ptv-renderer.php   palvelun renderöinti HTML:ksi
+  class-ptv-channel-renderer.php  kanavakortti: yhteystiedot, osoitteet, palveluajat, lomakkeet
+  class-ptv-html.php       yhteiset HTML-apurit (linkit, muotoiltu teksti)
   class-ptv-hours.php      palveluaikojen muotoilu
   class-ptv-markdown.php   PTV:n Markdown-kenttien renderöinti
   class-ptv-lang.php       kielen valinta ja käyttöliittymätekstit

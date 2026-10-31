@@ -42,6 +42,21 @@ final class Ptv_Codes
 		return $code;
 	}
 
+
+	/**
+	 * Names of several codes of one list, joined with commas and deduplicated.
+	 *
+	 * @param string[] $codes
+	 */
+	public static function names(string $list, array $codes, string $lang): string
+	{
+		$names = array();
+		foreach ($codes as $code) {
+			$names[] = self::name($list, (string) $code, $lang);
+		}
+		return implode(', ', array_unique($names));
+	}
+
 	/**
 	 * Replace one list with API items ({code, name: {fi: ..}}).
 	 */

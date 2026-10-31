@@ -25,25 +25,8 @@ function ptv_fixture(): array
 			'fi' => array('name' => 'Kirjastopalvelut', 'description' => 'Pohjakuvauksen kuvaus.', 'userInstructions' => '- Tule kirjastoon', 'conditions' => null, 'backgroundDescription' => 'Kirjastolaki.', 'legislationLinks' => array(array('url' => 'https://finlex.fi/laki', 'name' => 'Kirjastolaki')), 'chargeTypeAdditionalInformation' => null),
 		),
 	);
-	$location = array(
-		'contentId' => '33333333-3333-3333-3333-333333333333',
-		'serviceChannelType' => 'ServiceLocation',
-		'languageVersions' => array('fi' => array(
-			'name' => 'Pääkirjasto', 'summary' => 'Keskustassa.', 'description' => null, 'alternativeName' => null, 'isAlternativeNamePrimary' => false,
-			'contactEmails' => array(array('email' => 'kirjasto@pori.fi')),
-			'contactPhoneNumbers' => array(array('type' => 'DomesticPhone', 'number' => '044 701 5800', 'chargeType' => 'Charged', 'chargeDescription' => null, 'additionalInformation' => null)),
-			'contactFaxNumbers' => array(), 'contactWebPages' => array(array('name' => 'Kirjaston sivut', 'url' => 'https://pori.fi/kirjasto')),
-		)),
-		'location' => array('streetAddresses' => array(array('streetName' => array('fi' => 'Gallen-Kallelankatu'), 'addressDetail' => '12', 'postalCode' => '28100', 'additionalInformation' => array(), 'coordinates' => array())), 'otherAddresses' => array(), 'foreignAddresses' => array()),
-		'contactAddresses' => array('streetAddresses' => array(), 'postOfficeBoxAddresses' => array(array('postOfficeBox' => array('fi' => '121'), 'postalCode' => '28100', 'additionalInformation' => array())), 'foreignAddresses' => array()),
-		'serviceHours' => array('hours' => array(array('type' => 'WeeklyUntilFurtherNoticeServiceHour', 'heading' => array(), 'additionalInformation' => array(), 'weeklyHours' => array('monday' => array('hours' => array(array('start' => '09:00', 'end' => '20:00', 'openingStatus' => 'Open', 'repetition' => 'Weekly', 'additionalInformation' => array())))))), 'holidayServiceHours' => null),
-	);
-	$eservice = array(
-		'contentId' => '44444444-4444-4444-4444-444444444444',
-		'serviceChannelType' => 'EService',
-		'languageVersions' => array('fi' => array('name' => 'Verkkokirjasto', 'summary' => null, 'description' => null, 'webAddress' => array('url' => 'https://satakirjastot.finna.fi', 'name' => null), 'attachmentLinks' => array(), 'supportEmails' => array(), 'supportPhoneNumbers' => array())),
-		'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null),
-	);
+	$location = location_channel();
+	$eservice = eservice_channel();
 	$unconnected = array('contentId' => '55555555-5555-5555-5555-555555555555', 'serviceChannelType' => 'WebPage', 'languageVersions' => array('fi' => array('name' => 'Ehdotettu kanava', 'webAddress' => array('url' => 'https://example.org'))));
 
 	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $service);
@@ -53,8 +36,8 @@ function ptv_fixture(): array
 	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $unconnected);
 
 	$connections = array(
-		array('serviceContentId' => $service['contentId'], 'serviceChannelContentId' => $location['contentId'], 'chargeType' => null, 'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null), 'languageVersions' => array(), 'contactAddresses' => array()),
-		array('serviceContentId' => $service['contentId'], 'serviceChannelContentId' => $eservice['contentId'], 'chargeType' => null, 'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null), 'languageVersions' => array(), 'contactAddresses' => array()),
+		empty_connection($service['contentId'], $location['contentId']),
+		empty_connection($service['contentId'], $eservice['contentId']),
 	);
 	Ptv_Store::set_connections_for($service['contentId'], $connections);
 	return compact('service', 'gd', 'location', 'eservice', 'connections');
@@ -100,21 +83,14 @@ test('renderer: only connected channels, grouped and ordered', function () {
 	assert_contains('class="ptv-button" target="_blank" rel="noopener noreferrer">Siirry verkkoasiointiin</a>', $html);
 });
 
-test('renderer: connection hours and contacts override channel', function () {
+test('renderer: connections from the store reach the channel card', function () {
 	$f = ptv_fixture();
 	$conns = $f['connections'];
-	$conns[0]['serviceHours'] = array('hours' => array(array('type' => 'WeeklyUntilFurtherNoticeServiceHour', 'heading' => array(), 'additionalInformation' => array(), 'weeklyHours' => array('tuesday' => array('hours' => array(array('start' => '10:00', 'end' => '12:00', 'openingStatus' => 'Open', 'repetition' => 'Weekly', 'additionalInformation' => array())))))), 'holidayServiceHours' => null);
-	$conns[0]['languageVersions'] = array('fi' => array('description' => 'Vain tiistaisin.', 'contactPhoneNumbers' => array(array('type' => 'DomesticPhone', 'number' => '02 621 5888', 'chargeType' => 'Free', 'chargeDescription' => null, 'additionalInformation' => null)), 'contactEmails' => array(), 'contactWebPages' => array(), 'contactFaxNumbers' => array(), 'chargeTypeAdditionalInformation' => null));
-	$conns[0]['chargeType'] = 'Charged';
+	$conns[0]['serviceHours']['hours'][] = weekly_hours('tuesday', '10:00', '12:00');
 	Ptv_Store::set_connections_for($f['service']['contentId'], $conns);
-
 	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
 	assert_contains('ti 10.00–12.00', $html);
-	assert_not_contains('ma 9.00–20.00', $html, 'channel hours replaced by connection hours');
-	assert_contains('02 621 5888', $html);
-	assert_not_contains('044 701 5800', $html, 'channel phone replaced by connection phone');
-	assert_contains('Vain tiistaisin.', $html);
-	assert_contains('Palvelu on maksullinen.', $html);
+	assert_not_contains('ma 9.00–20.00', $html, 'connection hours replace channel hours');
 });
 
 test('renderer: channel type filter and toggles', function () {
@@ -244,15 +220,6 @@ test('renderer: every external link opens in a new tab with a safe rel', functio
 	}
 });
 
-function ptv_codes_fixture(): void
-{
-	$GLOBALS['ptv_test_options']['ptv_codes'] = array(
-		'municipality' => array('783' => array('fi' => 'Säkylä'), '050' => array('fi' => 'Eura')),
-		'language'     => array('fi' => array('fi' => 'suomi', 'en' => 'Finnish'), 'sv' => array('fi' => 'ruotsi', 'en' => 'Swedish')),
-		'postal'       => array('28100' => array('fi' => 'PORI')),
-	);
-}
-
 test('renderer: service languages, area, alternative name and update date are shown', function () {
 	$f = ptv_fixture();
 	ptv_codes_fixture();
@@ -298,81 +265,50 @@ test('renderer: voucher is shown in the charge section', function () {
 	assert_contains('Palveluseteli</span> Seteli käy yksityisillä.', $html);
 });
 
-test('renderer: e-service requirements and accessibility level are shown', function () {
-	$f = ptv_fixture();
-	$es = $f['eservice'];
-	$es['electronicIdentification'] = 'Required';
-	$es['electronicSignature'] = array('type' => 'Required', 'numberOfRequiredSignatures' => 1);
-	$es['languageVersions']['fi']['accessibilityClassificationLevel'] = 'PartiallyCompliant';
-	$es['serviceLanguages'] = array('fi');
-	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $es);
-	ptv_codes_fixture();
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
-	assert_contains('Vaatii tunnistautumisen', $html);
-	assert_contains('Vaatii sähköisen allekirjoituksen', $html);
-	assert_contains('Täyttää saavutettavuusvaatimukset osittain', $html);
-	assert_contains('<div class="ptv-meta ptv-meta--service-languages"><span class="ptv-label">Palvelukielet</span> suomi</div>', $html, 'channel languages sit next to the service hours');
-});
+function organization(string $id, string $name): array
+{
+	return array('contentId' => $id, 'languageVersions' => array('fi' => array('name' => $name)));
+}
 
-test('renderer: contact groups are ordered web, email, phone, visiting address, postal address', function () {
+test('renderer: organisation names are fetched through the client factory once and then cached', function () {
 	$f = ptv_fixture();
-	ptv_codes_fixture();
-	$loc = $f['location'];
-	$loc['serviceLanguages'] = array('fi');
-	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $loc);
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
-	$order = array();
-	foreach (array('Verkkosivu', 'Sähköposti', 'Puhelin', 'Käyntiosoite', 'Postiosoite') as $label) {
-		$pos = strpos($html, '<dt class="ptv-label">' . $label . '</dt>');
-		if ($pos === false) {
-			throw new RuntimeException($label . ' missing');
+	foreach (array_keys($GLOBALS['ptv_test_options']) as $key) {
+		if (str_starts_with($key, '_t_ptv_org_')) {
+			unset($GLOBALS['ptv_test_options'][$key]);
 		}
-		$order[] = $pos;
 	}
-	$sorted = $order;
-	sort($sorted);
-	assert_same($sorted, $order, 'labels appear in the required order');
-	$languages = strpos($html, 'ptv-meta--service-languages');
-	$hours     = strpos($html, '<div class="ptv-hours">');
-	if ($languages === false || $hours === false || $languages > $hours || $languages < max($order)) {
-		throw new RuntimeException('languages must come after contacts and right before hours');
-	}
-});
-
-test('renderer: other responsible organisations and producers are listed', function () {
-	$f = ptv_fixture();
 	$svc = $f['service'];
 	$svc['otherResponsibleOrganizations'] = array('org-b');
 	$svc['producers'] = array(
-		'selfProducedProducers' => array('organizations' => array('org-a')),
+		'selfProducedProducers' => array('organizations' => array('99999999-9999-9999-9999-999999999999', 'org-a')),
 		'procuredProducers'     => array('organizations' => array(), 'other' => array(array('name' => array('fi' => 'Satakunnan Siivous Oy')))),
 		'otherProducers'        => array('organizations' => array('org-c'), 'other' => array()),
 	);
 	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
-	Ptv_Renderer::$organization_names = array('99999999-9999-9999-9999-999999999999' => 'Säkylän kunta', 'org-b' => 'Euran kunta', 'org-c' => 'Satakunnan hyvinvointialue');
+	$client = new Fake_Api_Client(array(
+		'organization/99999999-9999-9999-9999-999999999999' => organization('99999999-9999-9999-9999-999999999999', 'Säkylän kunta'),
+		'organization/org-b' => organization('org-b', 'Euran kunta'),
+		'organization/org-a' => organization('org-a', 'Porin kaupunki'),
+		'organization/org-c' => organization('org-c', 'Satakunnan hyvinvointialue'),
+	));
+	Ptv_Renderer::$client_factory = static fn() => $client;
 	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showOrganization' => true), '');
-	Ptv_Renderer::$organization_names = array();
 	assert_contains('Vastuuorganisaatio</span> Säkylän kunta', $html);
 	assert_contains('Muut vastuuorganisaatiot</span> Euran kunta', $html);
-	// PTV order: self produced, procured (organisations, then named others), other producers.
-	assert_contains('Palvelun tuottajat</span> Satakunnan Siivous Oy, Satakunnan hyvinvointialue', $html);
+	// PTV order: self produced, procured (organisations, then named others), other producers. The responsible organisation is not repeated.
+	assert_contains('Palvelun tuottajat</span> Porin kaupunki, Satakunnan Siivous Oy, Satakunnan hyvinvointialue', $html);
+	assert_same(4, $client->request_count(), 'one request per organisation');
+	Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showOrganization' => true), '');
+	assert_same(4, $client->request_count(), 'names are cached in a transient');
+	Ptv_Renderer::$client_factory = null;
 });
 
-test('renderer: service locations are native details/summary accordions by default', function () {
+test('renderer: service id and heading level reach the channel accordion', function () {
 	$f = ptv_fixture();
 	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
 	assert_contains('<details class="ptv-channel ptv-channel--servicelocation ptv-channel--collapsible" name="ptv-' . $f['service']['contentId'] . '-servicelocation" data-ptv-channel="' . $f['location']['contentId'] . '"><summary class="ptv-channel__summary-toggle"><h5 class="ptv-channel__name">Pääkirjasto</h5></summary>', $html);
 	assert_contains('<div class="ptv-channel ptv-channel--eservice" data-ptv-channel="' . $f['eservice']['contentId'] . '">', $html, 'e-services stay open');
 	assert_contains('</details>', $html);
-});
-
-test('renderer: accordion channel types are configurable', function () {
-	$f = ptv_fixture();
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array('EService')), '');
-	assert_contains('<div class="ptv-channel ptv-channel--servicelocation"', $html);
-	assert_contains('<details class="ptv-channel ptv-channel--eservice ptv-channel--collapsible"', $html);
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array()), '');
-	assert_not_contains('<details', $html);
 });
 
 test('renderer: channel groups default to short channels first, service locations last', function () {
@@ -396,26 +332,3 @@ test('renderer: channel group order is configurable', function () {
 	assert_contains('ptv-channels__group--eservice', $html);
 });
 
-test('renderer: accordion channels in a group share a name so only one stays open', function () {
-	$f = ptv_fixture();
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array('ServiceLocation', 'EService')), '');
-	assert_contains('<details class="ptv-channel ptv-channel--servicelocation ptv-channel--collapsible" name="ptv-' . $f['service']['contentId'] . '-servicelocation"', $html);
-	assert_contains('<details class="ptv-channel ptv-channel--eservice ptv-channel--collapsible" name="ptv-' . $f['service']['contentId'] . '-eservice"', $html, 'each group is its own accordion');
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionExclusive' => false), '');
-	assert_not_contains(' name="ptv-', $html);
-});
-
-test('renderer: repeated contact labels are grouped into one label with several values', function () {
-	$f = ptv_fixture();
-	$loc = $f['location'];
-	$loc['location']['streetAddresses'][] = array('streetName' => array('fi' => 'Rantatie'), 'addressDetail' => '268', 'postalCode' => '28100', 'additionalInformation' => array(), 'coordinates' => array());
-	$loc['languageVersions']['fi']['contactEmails'][] = array('email' => 'toinen@pori.fi');
-	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $loc);
-	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
-	assert_same(1, substr_count($html, '>Käyntiosoite</dt>'), 'one visiting address label');
-	assert_same(1, substr_count($html, '>Sähköposti</dt>'), 'one email label');
-	assert_contains('<dt class="ptv-label">Käyntiosoite</dt><dd class="ptv-contact ptv-contact--address"><a href="https://www.google.com/maps/search/?api=1&amp;query=Gallen-Kallelankatu%2012%2C%2028100%20PORI"', $html);
-	assert_contains('</dd><dd class="ptv-contact ptv-contact--address"><a href="https://www.google.com/maps/search/?api=1&amp;query=Rantatie%20268%2C%2028100%20PORI"', $html);
-	assert_contains('<dt class="ptv-label">Sähköposti</dt><dd class="ptv-contact ptv-contact--email"><a href="mailto:kirjasto@pori.fi">kirjasto@pori.fi</a></dd><dd class="ptv-contact ptv-contact--email"><a href="mailto:toinen@pori.fi">toinen@pori.fi</a></dd>', $html);
-	assert_not_contains('<div class="ptv-contact', $html);
-});

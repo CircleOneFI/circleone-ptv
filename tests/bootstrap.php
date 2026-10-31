@@ -191,10 +191,13 @@ final class Ptv_Store
 
 require_once __DIR__ . '/../includes/class-ptv-codes.php';
 require_once __DIR__ . '/../includes/class-ptv-translator.php';
+require_once __DIR__ . '/../includes/class-ptv-html.php';
+require_once __DIR__ . '/../includes/class-ptv-channel-renderer.php';
 require_once __DIR__ . '/../includes/class-ptv-renderer.php';
 require_once __DIR__ . '/../includes/class-ptv-logger.php';
 require_once __DIR__ . '/../includes/class-ptv-sync.php';
 require_once __DIR__ . '/fakes.php';
+require_once __DIR__ . '/fixtures.php';
 
 /* ------------------------------------------------------------ tiny runner */
 

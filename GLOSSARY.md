@@ -59,6 +59,10 @@ _Avoid_: välimuisti, cache
 **Palvelulohko** (`ptv/service`):
 Gutenberg-lohko, joka näyttää yhden palvelun tiedot asiointikanavineen sisällöntuottajan valitsemalla sivulla.
 
+**Kanavakortti**:
+Palvelulohkon osa, joka näyttää yhden asiointikanavan sen liitoksen kautta: nimi, yhteystiedot, osoitteet, palveluajat, lomakkeet ja maksullisuus. Palvelupaikat näytetään oletuksena haitarina.
+_Avoid_: kanavalaatikko, kanavan tiedot
+
 **Konekäännös**:
 Lisäosan DeepL:llä tuottama kieliversio Polylangin kielelle, jolle PTV:ssä ei ole kieliversiota. Merkitään lukijalle.
 _Avoid_: automaattikäännös, DeepL-käännös
