@@ -50,6 +50,14 @@ final class Ptv_Markdown
 			$trimmed = trim($line);
 
 			if ($trimmed === '') {
+				// A blank line ends a paragraph but not a list: PTV authors often
+				// separate list items with blank lines ("loose" lists).
+				$flush_para();
+				continue;
+			}
+
+			if (preg_match('/^#{1,6}\s*$/', $trimmed)) {
+				// Heading marker without text: nothing to show.
 				$flush_para();
 				$flush_list();
 				continue;
@@ -90,6 +98,7 @@ final class Ptv_Markdown
 				continue;
 			}
 
+			// Any other text ends an open list.
 			$flush_list();
 			$para[] = self::inline($trimmed);
 		}

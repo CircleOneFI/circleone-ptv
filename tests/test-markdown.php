@@ -35,3 +35,15 @@ test('markdown: empty and null', function () {
 	assert_same('', Ptv_Markdown::to_html(null));
 	assert_same('', Ptv_Markdown::to_html("  \n "));
 });
+
+test('markdown: empty heading lines are dropped', function () {
+	assert_same('<h5>Liitteet:</h5><h5>1. Piirustukset</h5><p>Teksti</p>', Ptv_Markdown::to_html("### Liitteet:\n### \n### 1. Piirustukset\nTeksti"));
+	assert_same('', Ptv_Markdown::to_html('###'));
+});
+
+test('markdown: list items separated by blank lines stay in one list', function () {
+	assert_same('<ul><li>a</li><li>b</li><li>c</li></ul>', Ptv_Markdown::to_html("- a\n\n- b\n\n- c"));
+	assert_same('<ol><li>yksi</li><li>kaksi</li></ol><p>Jälkeen</p>', Ptv_Markdown::to_html("1. yksi\n\n2. kaksi\n\nJälkeen"));
+	assert_same('<ul><li>a</li></ul><p>Teksti</p><ul><li>b</li></ul>', Ptv_Markdown::to_html("- a\n\nTeksti\n\n- b"), 'a paragraph between items ends the list');
+	assert_same('<ul><li>a</li></ul><ol><li>b</li></ol>', Ptv_Markdown::to_html("- a\n\n1. b"), 'changing list type starts a new list');
+});
