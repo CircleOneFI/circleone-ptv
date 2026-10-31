@@ -32,3 +32,13 @@ test('translator: a service translation is kept when a later connection exceeds 
 	assert_same(1, count($t2->deepl->batches));
 	assert_same(false, in_array('Kirjasto', $t2->deepl->batches[0], true), 'service name not resent');
 });
+
+test('translator: the budget counts characters, not bytes', function () {
+	Ptv_Store::reset();
+	$GLOBALS['ptv_test_options'] = array();
+	$pid = Ptv_Store::put(Ptv_Store::CPT_SERVICE, service('svc-1', 'Pääkirjasto')); // 11 characters, 13 bytes
+	$t = new Translator_With_Fake_Deepl(11);
+	$result = $t->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('uk'));
+	assert_same(false, is_wp_error($result), 'an 11 character name fits an 11 character budget');
+	assert_same(11, $t->chars_used());
+});

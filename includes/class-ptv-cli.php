@@ -46,7 +46,7 @@ final class Ptv_Cli
 			WP_CLI::log($line);
 		}
 		if (($state['status'] ?? '') === 'finished') {
-			WP_CLI::success(sprintf('%s sync finished with %d API requests, %d characters translated.', ucfirst($state['mode']), (int) $state['requests'], (int) $state['mt_chars']));
+			WP_CLI::success(sprintf('%s sync finished with %d PTV requests, %d DeepL requests, %d characters translated.', ucfirst($state['mode']), (int) $state['requests'], (int) ($state['mt_requests'] ?? 0), (int) $state['mt_chars']));
 		} else {
 			WP_CLI::error('Sync ended with status: ' . ($state['status'] ?? 'unknown'));
 		}

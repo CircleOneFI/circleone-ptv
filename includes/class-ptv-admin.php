@@ -82,7 +82,7 @@ final class Ptv_Admin
 		$current['translation_enabled'] = ! empty($input['translation_enabled']);
 		$scope                          = (string) ($input['translation_scope'] ?? 'used');
 		$current['translation_scope']   = in_array($scope, array('used', 'all'), true) ? $scope : 'used';
-		$current['translation_char_budget'] = max(0, (int) ($input['translation_char_budget'] ?? 100000));
+		$current['translation_char_budget'] = max(0, (int) ($input['translation_char_budget'] ?? Ptv_Settings::defaults()['translation_char_budget']));
 
 		// Verify the key against the selected environment so a wrong key is caught at save time.
 		$key = Ptv_Settings::api_key_from_constant() ? Ptv_Settings::api_key() : (string) $current['api_key'];

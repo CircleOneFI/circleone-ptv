@@ -87,6 +87,7 @@ final class Fake_Translator extends Ptv_Translator
 	private int $used = 0;
 	private int $taken = 0;
 	private int $reqs = 0;
+	private int $reqs_taken = 0;
 	private ?int $budget_given;
 
 	public static function reset(): void
@@ -110,6 +111,7 @@ final class Fake_Translator extends Ptv_Translator
 	public function chars_used(): int { return $this->used; }
 	public function take_chars(): int { $c = $this->used - $this->taken; $this->taken = $this->used; return $c; }
 	public function requests(): int { return $this->reqs; }
+	public function take_requests(): int { $n = $this->reqs - $this->reqs_taken; $this->reqs_taken = $this->reqs; return $n; }
 	public function ensure_labels(string $lang) { return true; }
 
 	public function translate_entity(string $post_type, int $post_id, ?array $languages = null)

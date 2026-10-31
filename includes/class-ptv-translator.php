@@ -31,6 +31,9 @@ class Ptv_Translator
 {
 	public const CONNECTION = 'connection';
 
+	/** Transient that caches DeepL usage so the admin page does not call DeepL on every load. */
+	public const USAGE_TRANSIENT = 'ptv_deepl_usage';
+
 	/** Plain text fields of a language version, per entity type. */
 	private const PLAIN_FIELDS = array(
 		Ptv_Store::CPT_SERVICE => array('name', 'alternativeName', 'summary'),
@@ -96,6 +99,7 @@ class Ptv_Translator
 	protected int $chars_used  = 0;
 	protected int $chars_taken = 0;
 	protected int $requests    = 0;
+	protected int $requests_taken = 0;
 	protected int $budget = 0;
 
 	/** @var object|null Polylang Pro machine translation service (anything with get_client()). */
@@ -139,11 +143,25 @@ class Ptv_Translator
 	/** DeepL usage: ['character_count' => int, 'character_limit' => int] or WP_Error. */
 	public static function usage()
 	{
+		$cached = get_transient(self::USAGE_TRANSIENT);
+		if (is_array($cached)) {
+			return $cached;
+		}
 		$service = self::active_service();
 		if (! $service) {
 			return new WP_Error('ptv_mt_unavailable', 'Machine translation is not enabled.');
 		}
-		return $service->get_client()->get_usage();
+		$usage = $service->get_client()->get_usage();
+		if (is_array($usage)) {
+			set_transient(self::USAGE_TRANSIENT, $usage, 5 * MINUTE_IN_SECONDS);
+		}
+		return $usage;
+	}
+
+	/** Forget the cached DeepL usage, for example after a translation run. */
+	public static function forget_usage(): void
+	{
+		delete_transient(self::USAGE_TRANSIENT);
 	}
 
 	public function chars_used(): int
@@ -162,6 +180,14 @@ class Ptv_Translator
 	public function requests(): int
 	{
 		return $this->requests;
+	}
+
+	/** DeepL requests made since the last call; resets the counter. */
+	public function take_requests(): int
+	{
+		$n = $this->requests - $this->requests_taken;
+		$this->requests_taken = $this->requests;
+		return $n;
 	}
 
 	/* ------------------------------------------------------------ targets */
@@ -270,7 +296,7 @@ class Ptv_Translator
 		foreach ($languages ?? self::target_languages() as $lang) {
 			if ($source === null || $lang === $source || ! empty($versions[$lang])) {
 				// Human written version exists (or nothing to translate). Drop stale MT.
-				if (isset($mt[$lang]) && ($source === null || $lang === $source || ! empty($versions[$lang]))) {
+				if (isset($mt[$lang])) {
 					unset($mt[$lang]);
 					$changed = true;
 				}
@@ -427,7 +453,7 @@ class Ptv_Translator
 
 		$sent = 0;
 		if ($pending) {
-			$sent = array_sum(array_map(static fn($p) => strlen($p[1]), $pending));
+			$sent = array_sum(array_map(static fn($p) => mb_strlen($p[1]), $pending));
 			if ($this->budget > 0 && $this->chars_used + $sent > $this->budget) {
 				return new WP_Error('ptv_mt_budget', sprintf('Translation budget exhausted (%d of %d characters used).', $this->chars_used, $this->budget));
 			}
@@ -521,7 +547,7 @@ class Ptv_Translator
 		if (is_wp_error($result)) {
 			return $result;
 		}
-		$this->chars_used += array_sum(array_map('strlen', $source));
+		$this->chars_used += array_sum(array_map('mb_strlen', $source));
 		update_option('ptv_labels_' . $lang, array_combine($keys, $result), false);
 		return true;
 	}

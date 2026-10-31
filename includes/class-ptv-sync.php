@@ -195,6 +195,7 @@ final class Ptv_Sync
 			'query_index'      => 0,
 			'chunk_index'      => 0,
 			'org_index'        => 0,
+			'gd_phase'         => 0,
 			'archive_index'    => 0,
 			'service_ids'      => array(), // content id => post id (all local services after the services step)
 			'changed_services' => array(),
@@ -205,6 +206,7 @@ final class Ptv_Sync
 			'translate_queue'  => array(), // [post_type, post_id] pairs
 			'translate_index'  => 0,
 			'requests'         => 0,
+			'mt_requests'      => 0,
 			'mt_chars'         => 0,
 			'counts'           => array('services' => 0, 'connections' => 0, 'channels' => 0, 'gds' => 0, 'deleted' => 0, 'translated' => 0),
 			'errors'           => 0,
@@ -349,8 +351,9 @@ final class Ptv_Sync
 			self::abort($state);
 		}
 
-		$state['requests']  += $client->request_count();
-		$state['mt_chars']  += $translator ? $translator->take_chars() : 0;
+		$state['requests']    += $client->request_count();
+		$state['mt_chars']    += $translator ? $translator->take_chars() : 0;
+		$state['mt_requests'] += $translator ? $translator->take_requests() : 0;
 		$state['updated_at'] = time();
 		self::save_state($state);
 	}
@@ -388,7 +391,7 @@ final class Ptv_Sync
 		$state['finished_at'] = time();
 		$c                    = $state['counts'];
 		self::log($state, sprintf(
-			'%s sync finished: %d services, %d connections, %d channels, %d general descriptions, %d deleted, %d translated (%d chars), %d errors.',
+			'%s sync finished: %d services, %d connections, %d channels, %d general descriptions, %d deleted, %d translated (%d chars, %d DeepL requests), %d errors.',
 			ucfirst($state['mode']),
 			$c['services'],
 			$c['connections'],
@@ -397,8 +400,12 @@ final class Ptv_Sync
 			$c['deleted'],
 			$c['translated'],
 			$state['mt_chars'],
+			$state['mt_requests'],
 			$state['errors']
 		));
+		if ($state['mt_chars'] > 0) {
+			Ptv_Translator::forget_usage();
+		}
 		$state['connections']      = array();
 		$state['fetched_channels'] = array();
 		$state['translate_queue']  = array();
@@ -676,7 +683,7 @@ final class Ptv_Sync
 
 	private static function step_gds(array &$state, Ptv_Api_Client $client): bool
 	{
-		if ($state['mode'] === 'incremental' && $state['org_index'] < 2) {
+		if ($state['mode'] === 'incremental' && $state['gd_phase'] < 1) {
 			// Changed general descriptions that we hold locally.
 			$result = $client->get('general-description/search', array('publishedAtOrAfter' => $state['since'], 'page' => $state['page'], 'pageSize' => Ptv_Api_Client::PAGE_SIZE));
 			if (is_wp_error($result)) {
@@ -690,8 +697,8 @@ final class Ptv_Sync
 				}
 			}
 			if ((int) $state['page'] >= (int) ($result['totalPages'] ?? 1) || empty($result['items'])) {
-				$state['org_index'] = 2;
-				$state['page']      = 1;
+				$state['gd_phase'] = 1;
+				$state['page']     = 1;
 			} else {
 				$state['page']++;
 			}
