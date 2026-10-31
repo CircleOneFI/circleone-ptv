@@ -100,20 +100,18 @@ class Ptv_Translator
 	protected int $chars_taken = 0;
 	protected int $requests    = 0;
 	protected int $requests_taken = 0;
-	protected int $budget = 0;
+	protected readonly int $budget;
 
 	/** @var object|null Polylang Pro machine translation service (anything with get_client()). */
-	protected ?object $service = null;
+	protected readonly ?object $service;
 
-	protected ?WP_Error $unavailable = null;
+	protected readonly ?WP_Error $unavailable;
 
 	public function __construct(?int $budget = null)
 	{
-		$this->budget  = $budget ?? (int) Ptv_Settings::get('translation_char_budget');
-		$this->service = self::active_service();
-		if (! $this->service) {
-			$this->unavailable = new WP_Error('ptv_mt_unavailable', 'Polylang Pro machine translation (DeepL) is not enabled.');
-		}
+		$this->budget      = $budget ?? (int) Ptv_Settings::get('translation_char_budget');
+		$this->service     = self::active_service();
+		$this->unavailable = $this->service ? null : new WP_Error('ptv_mt_unavailable', 'Polylang Pro machine translation (DeepL) is not enabled.');
 	}
 
 	/* ------------------------------------------------------------ availability */

@@ -180,9 +180,10 @@ final class Translator_With_Fake_Deepl extends Ptv_Translator
 
 	public function __construct(?int $budget = null)
 	{
-		$this->deepl   = new Fake_Deepl_Client();
-		$this->budget  = $budget ?? 0;
-		$this->service = new class($this->deepl) {
+		$this->deepl       = new Fake_Deepl_Client();
+		$this->budget      = $budget ?? 0;
+		$this->unavailable = null;
+		$this->service     = new class($this->deepl) {
 			public function __construct(private Fake_Deepl_Client $client) {}
 			public function get_client() { return $this->client; }
 		};
