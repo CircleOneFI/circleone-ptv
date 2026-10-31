@@ -129,6 +129,7 @@ Lohko lisätään kuten mikä tahansa Gutenberg-lohko (kategoria **Palvelutietov
 | Vastuuorganisaatio ja tuottajat | pois | Päävastuuorganisaatio, muut vastuuorganisaatiot ja palvelun tuottajat |
 | Palvelukielet, Alue, Päivityspäivä | päällä | Kielet, joilla palvelun saa; alue, jolla palvelu on saatavilla; päivä, jolloin tiedot on viimeksi julkaistu PTV:ssä |
 | Näytä asiointikanavat, kanavatyypit | kaikki tyypit | Kanavat ryhmiteltyinä tyypeittäin: palvelupaikat, verkkoasiointi, verkkosivut, puhelinasiointi, lomakkeet |
+| Näytä haitarina | palvelupaikat | Valitut kanavatyypit näytetään avattavina otsikkoina (HTML `details`/`summary`, ei JavaScriptiä) |
 | Palveluajat, kanavan kuvausteksti | ajat päällä, kuvaus pois | Kanavakohtaiset tiedot. Verkkoasioinnille näytetään aina tunnistautumis- ja allekirjoitusvaatimus sekä saavutettavuustaso. |
 
 Renderöinti noudattaa PTV:n käsittelysääntöjä:

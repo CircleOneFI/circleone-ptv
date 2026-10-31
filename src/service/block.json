@@ -28,7 +28,8 @@
 		"showOrganization": { "type": "boolean", "default": false },
 		"showServiceLanguages": { "type": "boolean", "default": true },
 		"showArea": { "type": "boolean", "default": true },
-		"showUpdatedAt": { "type": "boolean", "default": true }
+		"showUpdatedAt": { "type": "boolean", "default": true },
+		"accordionChannelTypes": { "type": "array", "default": [ "ServiceLocation" ] }
 	},
 	"supports": {
 		"html": false,

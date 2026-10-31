@@ -125,14 +125,15 @@ export default function Edit( { attributes, setAttributes } ) {
 
 	const toggle = ( key ) => ( value ) => setAttributes( { [ key ]: value } );
 
-	const toggleChannelType = ( type ) => ( checked ) => {
-		const current = attributes.channelTypes || [];
+	const toggleInList = ( key, type ) => ( checked ) => {
+		const current = attributes[ key ] || [];
 		setAttributes( {
-			channelTypes: checked
+			[ key ]: checked
 				? [ ...new Set( [ ...current, type ] ) ]
 				: current.filter( ( t ) => t !== type ),
 		} );
 	};
+	const toggleChannelType = ( type ) => toggleInList( 'channelTypes', type );
 
 	return (
 		<>
@@ -193,6 +194,18 @@ export default function Edit( { attributes, setAttributes } ) {
 									label={ type.label }
 									checked={ ( attributes.channelTypes || [] ).includes( type.value ) }
 									onChange={ toggleChannelType( type.value ) }
+									__nextHasNoMarginBottom
+								/>
+							) ) }
+							<p className="description" style={ { marginTop: '12px' } }>
+								{ __( 'Näytä haitarina (avattava otsikko, ei JavaScriptiä):', 'wp-ptv-blocks' ) }
+							</p>
+							{ CHANNEL_TYPES.map( ( type ) => (
+								<CheckboxControl
+									key={ 'acc-' + type.value }
+									label={ type.label }
+									checked={ ( attributes.accordionChannelTypes || [] ).includes( type.value ) }
+									onChange={ toggleInList( 'accordionChannelTypes', type.value ) }
 									__nextHasNoMarginBottom
 								/>
 							) ) }

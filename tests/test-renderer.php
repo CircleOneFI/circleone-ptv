@@ -332,3 +332,20 @@ test('renderer: other responsible organisations and producers are listed', funct
 	// PTV order: self produced, procured (organisations, then named others), other producers.
 	assert_contains('Palvelun tuottajat</span> Satakunnan Siivous Oy, Satakunnan hyvinvointialue', $html);
 });
+
+test('renderer: service locations are native details/summary accordions by default', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	assert_contains('<details class="ptv-channel ptv-channel--servicelocation ptv-channel--collapsible" data-ptv-channel="' . $f['location']['contentId'] . '"><summary class="ptv-channel__summary-toggle"><h5 class="ptv-channel__name">Pääkirjasto</h5></summary>', $html);
+	assert_contains('<div class="ptv-channel ptv-channel--eservice" data-ptv-channel="' . $f['eservice']['contentId'] . '">', $html, 'e-services stay open');
+	assert_contains('</details>', $html);
+});
+
+test('renderer: accordion channel types are configurable', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array('EService')), '');
+	assert_contains('<div class="ptv-channel ptv-channel--servicelocation"', $html);
+	assert_contains('<details class="ptv-channel ptv-channel--eservice ptv-channel--collapsible"', $html);
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array()), '');
+	assert_not_contains('<details', $html);
+});

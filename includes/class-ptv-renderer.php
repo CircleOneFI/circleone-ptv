@@ -41,6 +41,7 @@ final class Ptv_Renderer
 			'showServiceLanguages' => true,
 			'showArea'             => true,
 			'showUpdatedAt'        => true,
+			'accordionChannelTypes' => array('ServiceLocation'),
 		);
 	}
 
@@ -508,10 +509,18 @@ final class Ptv_Renderer
 				. '</div>';
 		}
 
-		return '<div class="ptv-channel ptv-channel--' . esc_attr(strtolower($type)) . '" data-ptv-channel="' . esc_attr((string) ($channel['contentId'] ?? '')) . '">'
-			. sprintf('<h%1$d class="ptv-channel__name">%2$s</h%1$d>', $h, esc_html($name))
-			. $body
-			. '</div>';
+		$heading = sprintf('<h%1$d class="ptv-channel__name">%2$s</h%1$d>', $h, esc_html($name));
+		$id_attr = ' data-ptv-channel="' . esc_attr((string) ($channel['contentId'] ?? '')) . '"';
+		$class   = 'ptv-channel ptv-channel--' . esc_attr(strtolower($type));
+
+		// Native accordion: details/summary needs no JavaScript and stays accessible.
+		if (in_array($type, (array) $atts['accordionChannelTypes'], true)) {
+			return '<details class="' . $class . ' ptv-channel--collapsible"' . $id_attr . '>'
+				. '<summary class="ptv-channel__summary-toggle">' . $heading . '</summary>'
+				. $body
+				. '</details>';
+		}
+		return '<div class="' . $class . '"' . $id_attr . '>' . $heading . $body . '</div>';
 	}
 
 	private static function contacts(array $channel, array $cv, array $connection, array $xv, string $type, string $lang): string
