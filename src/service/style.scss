@@ -48,8 +48,35 @@
 	}
 
 	details.ptv-channel--collapsible {
-		// Accent colour of the plus/minus icon; themes can override --ptv-accent.
-		--ptv-accent: currentColor;
+		// Accent colour of the plus/minus icon and card border; themes can override these.
+		--ptv-accent: #2b6cb0;
+		--ptv-card-border: #cfdcec;
+		--ptv-card-radius: 12px;
+		--ptv-card-closed: #eaf6fd;  // closed card background
+		--ptv-card-hover: #d3edfd;    // closed card on hover or keyboard focus
+		--ptv-card-open: #fff;       // open card background
+
+		border: 1px solid transparent;
+		border-radius: var(--ptv-card-radius);
+		padding: 1.1em 1.5em;
+		background: var(--ptv-card-closed);
+		transition: background-color 0.15s ease, border-color 0.15s ease;
+
+		&:hover,
+		&:focus-within {
+			background: var(--ptv-card-hover);
+		}
+
+		&[open] {
+			background: var(--ptv-card-open);
+			border-color: var(--ptv-card-border);
+		}
+
+		> summary:focus-visible {
+			outline: 2px solid var(--ptv-accent);
+			outline-offset: 4px;
+			border-radius: 4px;
+		}
 
 		> summary {
 			cursor: pointer;
