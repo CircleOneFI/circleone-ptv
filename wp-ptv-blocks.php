@@ -42,6 +42,8 @@ require_once PTV_BLOCKS_DIR . '/includes/class-ptv-html.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-channel-renderer.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-renderer.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-admin.php';
+require_once PTV_BLOCKS_DIR . '/includes/class-ptv-admin-columns.php';
+require_once PTV_BLOCKS_DIR . '/includes/class-ptv-capabilities.php';
 
 if (defined('WP_CLI') && WP_CLI) {
 	require_once PTV_BLOCKS_DIR . '/includes/class-ptv-cli.php';
@@ -90,8 +92,10 @@ add_action('init', 'ptv_blocks_init');
 
 add_action('init', array('Ptv_Store', 'register_post_types'));
 add_action('init', array('Ptv_Sync', 'register_hooks'));
+add_action('init', array('Ptv_Capabilities', 'register'));
 add_action('admin_menu', array('Ptv_Admin', 'register_menu'));
 add_action('admin_init', array('Ptv_Admin', 'register_settings'));
+add_action('admin_init', array('Ptv_Admin_Columns', 'register'));
 add_action('admin_notices', array('Ptv_Admin', 'maybe_show_notices'));
 add_action('admin_post_ptv_sync_now', array('Ptv_Admin', 'handle_sync_now'));
 add_action('admin_post_ptv_cancel_sync', array('Ptv_Admin', 'handle_cancel_sync'));

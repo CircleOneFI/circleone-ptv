@@ -36,6 +36,14 @@ final class Ptv_Lang
 				return self::normalize($slug);
 			}
 		}
+		// REST requests such as the editor's block preview have no request
+		// language; the post being rendered (post_id) knows its own.
+		if (function_exists('pll_get_post_language') && get_the_ID()) {
+			$slug = (string) pll_get_post_language((int) get_the_ID(), 'slug');
+			if ($slug !== '') {
+				return self::normalize($slug);
+			}
+		}
 		return self::from_locale(function_exists('determine_locale') ? determine_locale() : get_locale());
 	}
 

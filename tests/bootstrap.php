@@ -58,6 +58,10 @@ function get_bloginfo($show = '') { return 'Testisivusto'; }
 function wp_specialchars_decode($text, $quote = 0) { return html_entity_decode((string) $text, ENT_QUOTES); }
 function admin_url($path = '') { return 'http://example.test/wp-admin/' . $path; }
 function wp_mkdir_p($dir) { return is_dir($dir) || mkdir($dir, 0777, true); }
+function pll_current_language($field = 'slug') { return $GLOBALS['ptv_test_pll_current'] ?? false; }
+function pll_get_post_language($post_id, $field = 'slug') { return $GLOBALS['ptv_test_pll_post_lang'][$post_id] ?? false; }
+function get_post_type($post = null) { return $GLOBALS['ptv_test_post_type_of'][(int) $post] ?? false; }
+function get_the_ID() { return $GLOBALS['ptv_test_post_id'] ?? false; }
 function get_post_meta($post_id, $key = '', $single = false) { return $GLOBALS['ptv_test_meta'][$post_id][$key] ?? ''; }
 $GLOBALS['ptv_test_meta'] = array();
 
@@ -271,6 +275,8 @@ require_once __DIR__ . '/../includes/class-ptv-logger.php';
 require_once __DIR__ . '/../includes/enum-ptv-sync-mode.php';
 require_once __DIR__ . '/../includes/enum-ptv-sync-step.php';
 require_once __DIR__ . '/../includes/class-ptv-sync.php';
+require_once __DIR__ . '/../includes/class-ptv-admin-columns.php';
+require_once __DIR__ . '/../includes/class-ptv-capabilities.php';
 require_once __DIR__ . '/fakes.php';
 require_once __DIR__ . '/fixtures.php';
 

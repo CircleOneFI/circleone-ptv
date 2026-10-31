@@ -38,3 +38,14 @@ test('lang: labels follow content language, cached sets for others', function ()
 	unset($GLOBALS['ptv_test_options']['ptv_labels_uk']);
 	assert_same(count(Ptv_Lang::label_set('fi')), count(Ptv_Lang::label_set('en')));
 });
+
+test('lang: without a Polylang request language the rendered post decides (editor preview)', function () {
+	$GLOBALS['ptv_test_locale']         = 'fi';
+	$GLOBALS['ptv_test_post_id']        = 42;
+	$GLOBALS['ptv_test_pll_post_lang']  = array(42 => 'en');
+	assert_same('en', Ptv_Lang::resolve(), 'block preview of an English page');
+	$GLOBALS['ptv_test_pll_current'] = 'sv';
+	assert_same('sv', Ptv_Lang::resolve(), 'request language still wins on the public side');
+	unset($GLOBALS['ptv_test_pll_current'], $GLOBALS['ptv_test_post_id'], $GLOBALS['ptv_test_pll_post_lang']);
+	assert_same('fi', Ptv_Lang::resolve(), 'no post: locale');
+});

@@ -29,6 +29,8 @@ WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services
 
 Rendering has two seams. `Ptv_Renderer::render($attributes)` is the block seam: store lookups, general description precedence, language fallback, channel grouping and order, organisation names (from the `ptv_codes` option, never from the API at render time). `Ptv_Channel_Renderer::render($channel, $connection, $lang, $options)` is the channel-card seam: contacts, addresses, phones, hours, forms and the accordion, testable without the store. `tests/fixtures.php` has the shared channel fixtures (`location_channel()`, `eservice_channel()`, `weekly_hours()`, `empty_connection()`, `ptv_codes_fixture()`) and `contact_rows()`, which turns a card's contact list into `label => values` for assertions. Everything else in the renderers is private; `Ptv_Html` is a shared helper, not a seam.
 
+wp-admin has two more seams: `Ptv_Admin_Columns::value($column, $post_id)` (PTV languages, machine translated languages, organisation, PTV publication date in the services list) and `Ptv_Capabilities::map_meta_cap()` (synced posts are read-only for people; the sync's `wp_insert_post()`/`wp_delete_post()` do not check capabilities). `Ptv_Lang::resolve()` falls back to the rendered post's Polylang language when the request has none, which is what makes the editor's block preview follow the page language.
+
 Concurrency rules in `Ptv_Sync`: `work()` runs under the `ptv_sync_lock` option (atomic `add_option`, stale after 10 minutes); callers that run the sync themselves pass `start($mode, false)` so cron does not become a second worker; the translation character budget is per run (`remaining_budget()`), not per translator instance.
 
 ## Conventions
