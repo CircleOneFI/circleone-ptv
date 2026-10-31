@@ -89,3 +89,31 @@
 		border-radius: 6px;
 	}
 }
+
+.wp-block-ptv-service {
+	.ptv-service__alternative-name {
+		font-weight: 400;
+		font-size: 0.7em;
+		opacity: 0.8;
+	}
+
+	.ptv-service__meta,
+	.ptv-service__organizations {
+		margin-block: 1em;
+	}
+
+	.ptv-meta {
+		margin-block: 0.25em;
+	}
+
+	.ptv-channel__requirements {
+		margin: 0.25em 0 0.75em;
+		padding-left: 1.25em;
+		font-size: 0.95em;
+	}
+
+	.ptv-service__updated {
+		margin-top: 1.5em;
+		font-size: 0.85em;
+	}
+}

@@ -203,30 +203,21 @@ final class Ptv_Cli
 	}
 
 	/**
-	 * Download the postal code list so addresses show the post office name.
+	 * Download the code lists (languages, municipalities, regions, wellbeing
+	 * services counties, postal codes) used to show names instead of codes.
 	 *
-	 * @subcommand postal-codes
+	 * @alias postal-codes
 	 */
-	public function postal_codes(): void
+	public function codes(): void
 	{
-		$client = new Ptv_Api_Client();
-		$page   = 1;
-		$map    = array();
-		do {
-			$result = $client->get('postal-codes', array('page' => $page, 'pageSize' => 100));
-			if (is_wp_error($result)) {
-				WP_CLI::error($result->get_error_message());
-			}
-			foreach ((array) ($result['items'] ?? array()) as $item) {
-				if (is_array($item) && ! empty($item['code']) && ! empty($item['name'])) {
-					$map[(string) $item['code']] = $item['name'];
-				}
-			}
-			$total = (int) ($result['totalPages'] ?? 1);
-			$page++;
-		} while ($page <= $total);
-		update_option('ptv_postal_codes', $map, false);
-		WP_CLI::success(sprintf('%d postal codes stored.', count($map)));
+		$counts = Ptv_Codes::fetch_all(new Ptv_Api_Client());
+		if (is_wp_error($counts)) {
+			WP_CLI::error($counts->get_error_message());
+		}
+		foreach ($counts as $list => $n) {
+			WP_CLI::log(sprintf('%-13s %d', $list, $n));
+		}
+		WP_CLI::success('Code lists stored.');
 	}
 }
 

@@ -38,6 +38,9 @@ final class Ptv_Renderer
 			'showServiceHours'     => true,
 			'showChannelDescription' => false,
 			'showOrganization'     => false,
+			'showServiceLanguages' => true,
+			'showArea'             => true,
+			'showUpdatedAt'        => true,
 		);
 	}
 
@@ -93,7 +96,13 @@ final class Ptv_Renderer
 
 		$name = (string) ($sv['name'] ?? $gv['name'] ?? '');
 		if ($atts['showTitle'] && $name !== '') {
-			$out .= sprintf('<h%1$d class="ptv-service__title">%2$s</h%1$d>', $h, esc_html($name));
+			$alt  = (string) ($sv['alternativeName'] ?? '');
+			$out .= sprintf(
+				'<h%1$d class="ptv-service__title">%2$s%3$s</h%1$d>',
+				$h,
+				esc_html($name),
+				$alt !== '' && $alt !== $name ? ' <span class="ptv-service__alternative-name">(' . esc_html($alt) . ')</span>' : ''
+			);
 		}
 
 		if ($atts['showSummary'] && ! empty($sv['summary'])) {
@@ -126,14 +135,28 @@ final class Ptv_Renderer
 			$out .= self::text_section('background', array(array($gv['backgroundDescription'], $gv)), $lang, $sub, true);
 		}
 
+		$meta = '';
+		if ($atts['showServiceLanguages']) {
+			$meta .= self::meta_line('service_languages', self::language_names((array) ($service['serviceLanguages'] ?? array()), $lang), $lang);
+		}
+		if ($atts['showArea']) {
+			$meta .= self::meta_line('area', self::area_text($service['area'] ?? null, $lang), $lang);
+		}
+		if ($meta !== '') {
+			$out .= '<div class="ptv-service__meta">' . $meta . '</div>';
+		}
+
 		if ($atts['showChannels'] && $connections) {
 			$out .= self::channels_section($connections, $atts, $lang, $sub);
 		}
 
-		if ($atts['showOrganization'] && ! empty($service['organizationContentId'])) {
-			$org_name = self::organization_name((string) $service['organizationContentId'], $lang);
-			if ($org_name !== '') {
-				$out .= '<p class="ptv-service__organization"><span class="ptv-label">' . esc_html(Ptv_Lang::label('responsible_org', $lang)) . '</span> ' . esc_html($org_name) . '</p>';
+		if ($atts['showOrganization']) {
+			$out .= self::organizations_section($service, $lang);
+		}
+		if ($atts['showUpdatedAt'] && ! empty($service['publishedAt'])) {
+			$date = Ptv_Hours::date((string) $service['publishedAt'], $lang);
+			if ($date !== '') {
+				$out .= '<p class="ptv-service__updated ptv-muted">' . esc_html(Ptv_Lang::label('updated_at', $lang) . ' ' . $date) . '</p>';
 			}
 		}
 
@@ -200,9 +223,10 @@ final class Ptv_Renderer
 
 	private static function charge_section(array $service, ?array $gd, array $sv, array $gv, string $lang, int $h): string
 	{
-		$type = $service['chargeType'] ?? ($gd['chargeType'] ?? null);
-		$info = self::rich($gv['chargeTypeAdditionalInformation'] ?? null, $gv) . self::rich($sv['chargeTypeAdditionalInformation'] ?? null, $sv);
-		if (! $type && $info === '') {
+		$type    = $service['chargeType'] ?? ($gd['chargeType'] ?? null);
+		$info    = self::rich($gv['chargeTypeAdditionalInformation'] ?? null, $gv) . self::rich($sv['chargeTypeAdditionalInformation'] ?? null, $sv);
+		$voucher = self::voucher_line($sv['voucher'] ?? null, $lang);
+		if (! $type && $info === '' && $voucher === '') {
 			return '';
 		}
 		$line = '';
@@ -215,7 +239,98 @@ final class Ptv_Renderer
 			. sprintf('<h%1$d class="ptv-service__heading">%2$s</h%1$d>', $h, esc_html(Ptv_Lang::label('charge', $lang)))
 			. ($line !== '' ? '<p>' . esc_html($line) . '</p>' : '')
 			. $info
+			. $voucher
 			. '</section>';
+	}
+
+	private static function voucher_line($voucher, string $lang): string
+	{
+		if (! is_array($voucher)) {
+			return '';
+		}
+		$type = (string) ($voucher['voucherType'] ?? ($voucher['type'] ?? ''));
+		if ($type === 'WithUrl' && ! empty($voucher['urls'])) {
+			$links = array();
+			foreach ((array) $voucher['urls'] as $link) {
+				if (is_array($link) && ! empty($link['url'])) {
+					$links[] = self::link((string) $link['url'], (string) ($link['name'] ?: $link['url']))
+						. (! empty($link['additionalInformation']) ? ' <span class="ptv-muted">' . esc_html((string) $link['additionalInformation']) . '</span>' : '');
+				}
+			}
+			return $links ? '<p class="ptv-service__voucher"><span class="ptv-label">' . esc_html(Ptv_Lang::label('voucher', $lang)) . '</span> ' . implode(', ', $links) . '</p>' : '';
+		}
+		if ($type === 'WithAdditionalInformation' && ! empty($voucher['additionalInformation'])) {
+			return '<p class="ptv-service__voucher"><span class="ptv-label">' . esc_html(Ptv_Lang::label('voucher', $lang)) . '</span> ' . esc_html((string) $voucher['additionalInformation']) . '</p>';
+		}
+		return '';
+	}
+
+	private static function meta_line(string $label_key, string $value, string $lang): string
+	{
+		if ($value === '') {
+			return '';
+		}
+		return '<div class="ptv-meta ptv-meta--' . esc_attr(str_replace('_', '-', $label_key)) . '"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</span> ' . esc_html($value) . '</div>';
+	}
+
+	/** @param string[] $codes */
+	public static function language_names(array $codes, string $lang): string
+	{
+		$names = array();
+		foreach ($codes as $code) {
+			$names[] = Ptv_Codes::name('language', (string) $code, $lang);
+		}
+		return implode(', ', array_unique($names));
+	}
+
+	public static function area_text($area, string $lang): string
+	{
+		if (! is_array($area) || empty($area['areaType'])) {
+			return '';
+		}
+		$type = (string) $area['areaType'];
+		if ($type !== 'LimitedArea') {
+			return Ptv_Lang::label('area_' . $type, $lang);
+		}
+		$names = array();
+		foreach (array('municipality' => 'municipalities', 'region' => 'regions', 'wellbeing' => 'wellbeingServicesCounties') as $list => $key) {
+			foreach ((array) ($area[$key] ?? array()) as $code) {
+				$names[] = Ptv_Codes::name($list, (string) $code, $lang);
+			}
+		}
+		return implode(', ', array_unique($names));
+	}
+
+	private static function organizations_section(array $service, string $lang): string
+	{
+		$main  = (string) ($service['organizationContentId'] ?? '');
+		$lines = '';
+		if ($main !== '') {
+			$lines .= self::meta_line('responsible_org', self::organization_name($main, $lang), $lang);
+		}
+		$others = array();
+		foreach ((array) ($service['otherResponsibleOrganizations'] ?? array()) as $id) {
+			$others[] = self::organization_name((string) $id, $lang);
+		}
+		$lines .= self::meta_line('other_responsible_orgs', implode(', ', array_filter(array_unique($others))), $lang);
+
+		$producers = array();
+		$p         = (array) ($service['producers'] ?? array());
+		foreach (array('selfProducedProducers', 'procuredProducers', 'otherProducers') as $group) {
+			foreach ((array) ($p[$group]['organizations'] ?? array()) as $id) {
+				if ((string) $id !== $main) {
+					$producers[] = self::organization_name((string) $id, $lang);
+				}
+			}
+			foreach ((array) ($p[$group]['other'] ?? array()) as $other) {
+				if (is_array($other)) {
+					$producers[] = Ptv_Lang::pick_text($other['name'] ?? null, $lang);
+				}
+			}
+		}
+		$lines .= self::meta_line('producers', implode(', ', array_filter(array_unique($producers))), $lang);
+
+		return $lines !== '' ? '<div class="ptv-service__organizations">' . $lines . '</div>' : '';
 	}
 
 	private static function legislation_section(array $links, string $lang, int $h): string
@@ -296,6 +411,27 @@ final class Ptv_Renderer
 		$name = self::channel_name($channel, $lang, $mt);
 
 		$body = '';
+
+		// Requirements and accessibility of electronic channels, languages of every channel.
+		$chmeta = '';
+		if ($type === 'EService') {
+			if (($channel['electronicIdentification'] ?? '') === 'Required') {
+				$chmeta .= '<li>' . esc_html(Ptv_Lang::label('identification_required', $lang)) . '</li>';
+			}
+			if (($channel['electronicSignature']['type'] ?? '') === 'Required') {
+				$chmeta .= '<li>' . esc_html(Ptv_Lang::label('signature_required', $lang)) . '</li>';
+			}
+		}
+		$level = (string) ($cv['accessibilityClassificationLevel'] ?? '');
+		if (in_array($level, array('FullyCompliant', 'PartiallyCompliant', 'NonCompliant'), true)) {
+			$chmeta .= '<li>' . esc_html(Ptv_Lang::label('accessibility_' . $level, $lang)) . '</li>';
+		}
+		if ($chmeta !== '') {
+			$body .= '<ul class="ptv-channel__requirements">' . $chmeta . '</ul>';
+		}
+		if ($atts['showServiceLanguages'] && ! empty($channel['serviceLanguages'])) {
+			$body .= self::meta_line('service_languages', self::language_names((array) $channel['serviceLanguages'], $lang), $lang);
+		}
 
 		// Connection description supplements the channel.
 		if (! empty($xv['description'])) {
@@ -627,16 +763,18 @@ final class Ptv_Renderer
 		if ($postal_code === '') {
 			return '';
 		}
-		$map = get_option('ptv_postal_codes', array());
-		if (! is_array($map) || empty($map[$postal_code])) {
-			return '';
-		}
-		$entry = $map[$postal_code];
-		return is_array($entry) ? Ptv_Lang::pick_text($entry, $lang) : (string) $entry;
+		$name = Ptv_Codes::name('postal', $postal_code, $lang);
+		return $name === $postal_code ? '' : $name;
 	}
+
+	/** @var array<string, string> Organisation names by content id; tests fill this instead of calling the API. */
+	public static array $organization_names = array();
 
 	private static function organization_name(string $org_id, string $lang): string
 	{
+		if (isset(self::$organization_names[$org_id])) {
+			return self::$organization_names[$org_id];
+		}
 		$cache_key = 'ptv_org_' . md5($org_id . $lang);
 		$cached    = get_transient($cache_key);
 		if (is_string($cached)) {

@@ -109,7 +109,7 @@ Paina **Synkronoi nyt (täysi)** tai aja:
 
 ```bash
 wp ptv sync
-wp ptv postal-codes   # valinnainen: postitoimipaikkojen nimet osoitteisiin
+wp ptv codes   # koodistot: kielten, kuntien, alueiden ja postitoimipaikkojen nimet
 ```
 
 ### 6. Lisää lohko sivulle
@@ -125,9 +125,11 @@ Lohko lisätään kuten mikä tahansa Gutenberg-lohko (kategoria **Palvelutietov
 | Valitse palvelu | tyhjä | Haku synkronoiduista palveluista nimellä |
 | Nimi, otsikkotaso | päällä, H2 | Palvelun nimi otsikkona |
 | Tiivistelmä, Kuvaus, Toimi näin, Kenelle ja millä ehdoin | päällä | Palvelun ja pohjakuvauksen tekstiosiot. Lupapalveluille lisäksi käsittelyaika, määräaika ja voimassaoloaika. |
-| Maksullisuus, Lainsäädäntö, Vastuuorganisaatio | maksullisuus päällä, muut pois | Lisäosiot |
+| Maksullisuus, Lainsäädäntö | maksullisuus päällä | Maksullisuuden yhteydessä myös palveluseteli |
+| Vastuuorganisaatio ja tuottajat | pois | Päävastuuorganisaatio, muut vastuuorganisaatiot ja palvelun tuottajat |
+| Palvelukielet, Alue, Päivityspäivä | päällä | Kielet, joilla palvelun saa; alue, jolla palvelu on saatavilla; päivä, jolloin tiedot on viimeksi julkaistu PTV:ssä |
 | Näytä asiointikanavat, kanavatyypit | kaikki tyypit | Kanavat ryhmiteltyinä tyypeittäin: palvelupaikat, verkkoasiointi, verkkosivut, puhelinasiointi, lomakkeet |
-| Palveluajat, kanavan kuvausteksti | ajat päällä, kuvaus pois | Kanavakohtaiset tiedot |
+| Palveluajat, kanavan kuvausteksti | ajat päällä, kuvaus pois | Kanavakohtaiset tiedot. Verkkoasioinnille näytetään aina tunnistautumis- ja allekirjoitusvaatimus sekä saavutettavuustaso. |
 
 Renderöinti noudattaa PTV:n käsittelysääntöjä:
 
@@ -256,7 +258,7 @@ Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data
 | `wp ptv ping` | Testaa rajapintayhteys ja avain |
 | `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=<merkit>] [--dry-run]` | Konekäännä yksi palvelu tai kaikki laajuuden mukaiset |
 | `wp ptv log [--lines=<n>]` | Lokitiedoston viimeiset rivit |
-| `wp ptv postal-codes` | Lataa postinumeroluettelo osoitteiden postitoimipaikkoja varten |
+| `wp ptv codes` | Lataa koodistot (kielet, kunnat, maakunnat, hyvinvointialueet, postinumerot), joilla koodit näytetään niminä |
 
 ### Vakiot (wp-config.php)
 
@@ -284,7 +286,7 @@ Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data
 | Meta `_ptv_mt` | Konekäännökset kielittäin: kentät, sisäkkäiset tekstit, kielikartat, liitokset ja lähdetekstien tiivisteet |
 | Optio `ptv_settings` | Asetukset |
 | Optiot `ptv_sync_state`, `ptv_last_sync`, `ptv_sync_failing` | Synkronoinnin tila, viimeisin onnistunut ajo, vikatila |
-| Optiot `ptv_labels_<kieli>`, `ptv_postal_codes` | Käännetyt käyttöliittymätekstit, postinumerot |
+| Optiot `ptv_labels_<kieli>`, `ptv_codes` | Käännetyt käyttöliittymätekstit, koodistot |
 
 Lisäosan poisto (uninstall) poistaa kaikki yllä olevat.
 
@@ -343,7 +345,7 @@ Päätökset kirjataan ADR-tiedostoihin hakemistoon `docs/adr/`, ja sanasto on t
 | Sivulla "Palvelua ei löydy" | Palvelu on arkistoitu PTV:ssä tai poistettu paikallisesta kopiosta. Valitse toinen palvelu. |
 | Konekäännös ei toimi | Polylang Pron konekäännös ei ole päällä tai DeepL-avain puuttuu Polylangin asetuksista. Asetussivu näyttää tilan. |
 | DeepL-kiintiö kuluu liikaa | Pienennä merkkibudjettia, rajaa laajuus lohkoissa käytettyihin palveluihin ja katso `wp ptv translate --dry-run` ennen ajoa. |
-| Osoitteissa ei näy postitoimipaikkaa | Aja `wp ptv postal-codes`. |
+| Osoitteissa ei näy postitoimipaikkaa, tai kielet ja alueet näkyvät koodeina | Aja `wp ptv codes`. |
 
 ## Lisenssi
 

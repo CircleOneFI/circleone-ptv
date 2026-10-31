@@ -31,6 +31,7 @@ require_once PTV_BLOCKS_DIR . '/includes/class-ptv-api-client.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-store.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-sync.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-lang.php';
+require_once PTV_BLOCKS_DIR . '/includes/class-ptv-codes.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-markdown.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-hours.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-translator.php';

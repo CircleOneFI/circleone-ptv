@@ -25,7 +25,10 @@
 		},
 		"showServiceHours": { "type": "boolean", "default": true },
 		"showChannelDescription": { "type": "boolean", "default": false },
-		"showOrganization": { "type": "boolean", "default": false }
+		"showOrganization": { "type": "boolean", "default": false },
+		"showServiceLanguages": { "type": "boolean", "default": true },
+		"showArea": { "type": "boolean", "default": true },
+		"showUpdatedAt": { "type": "boolean", "default": true }
 	},
 	"supports": {
 		"html": false,

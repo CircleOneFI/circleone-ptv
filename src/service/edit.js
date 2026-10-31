@@ -177,7 +177,10 @@ export default function Edit( { attributes, setAttributes } ) {
 					<ToggleControl label={ __( 'Kenelle ja millä ehdoin', 'wp-ptv-blocks' ) } checked={ attributes.showConditions } onChange={ toggle( 'showConditions' ) } __nextHasNoMarginBottom />
 					<ToggleControl label={ __( 'Maksullisuus', 'wp-ptv-blocks' ) } checked={ attributes.showCharge } onChange={ toggle( 'showCharge' ) } __nextHasNoMarginBottom />
 					<ToggleControl label={ __( 'Lainsäädäntö', 'wp-ptv-blocks' ) } checked={ attributes.showLegislation } onChange={ toggle( 'showLegislation' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Vastuuorganisaatio', 'wp-ptv-blocks' ) } checked={ attributes.showOrganization } onChange={ toggle( 'showOrganization' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Vastuuorganisaatio ja tuottajat', 'wp-ptv-blocks' ) } checked={ attributes.showOrganization } onChange={ toggle( 'showOrganization' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Palvelukielet', 'wp-ptv-blocks' ) } checked={ attributes.showServiceLanguages } onChange={ toggle( 'showServiceLanguages' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Alue', 'wp-ptv-blocks' ) } checked={ attributes.showArea } onChange={ toggle( 'showArea' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Päivityspäivä', 'wp-ptv-blocks' ) } checked={ attributes.showUpdatedAt } onChange={ toggle( 'showUpdatedAt' ) } __nextHasNoMarginBottom />
 				</PanelBody>
 
 				<PanelBody title={ __( 'Asiointikanavat', 'wp-ptv-blocks' ) } initialOpen={ false }>

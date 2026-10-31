@@ -52,7 +52,7 @@ class Ptv_Translator
 
 	/** Plain strings nested inside a language version, as dotted paths with * wildcards. */
 	private const NESTED_FIELDS = array(
-		Ptv_Store::CPT_SERVICE => array('legislationLinks.*.name'),
+		Ptv_Store::CPT_SERVICE => array('legislationLinks.*.name', 'voucher.additionalInformation', 'voucher.urls.*.name'),
 		Ptv_Store::CPT_GD      => array('legislationLinks.*.name'),
 		Ptv_Store::CPT_CHANNEL => array(
 			'contactPhoneNumbers.*.additionalInformation', 'contactPhoneNumbers.*.chargeDescription',
@@ -71,7 +71,7 @@ class Ptv_Translator
 
 	/** Language maps ({fi: "..", sv: ".."}) outside the language version, as dotted paths. */
 	private const MAP_FIELDS = array(
-		Ptv_Store::CPT_SERVICE => array(),
+		Ptv_Store::CPT_SERVICE => array('producers.procuredProducers.other.*.name', 'producers.otherProducers.other.*.name'),
 		Ptv_Store::CPT_GD      => array(),
 		Ptv_Store::CPT_CHANNEL => array(
 			'serviceHours.hours.*.heading',

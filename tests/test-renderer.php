@@ -5,7 +5,7 @@ function ptv_fixture(): array
 {
 	Ptv_Store::reset();
 	$GLOBALS['ptv_test_locale'] = 'fi';
-	$GLOBALS['ptv_test_options']['ptv_postal_codes'] = array('28100' => array('fi' => 'PORI', 'sv' => 'BJÖRNEBORG'));
+	$GLOBALS['ptv_test_options']['ptv_codes'] = array('postal' => array('28100' => array('fi' => 'PORI', 'sv' => 'BJÖRNEBORG')));
 
 	$service = array(
 		'contentId' => '11111111-1111-1111-1111-111111111111',
@@ -242,4 +242,93 @@ test('renderer: every external link opens in a new tab with a safe rel', functio
 			assert_not_contains('target=', $tag, 'mailto/tel links stay in the same tab');
 		}
 	}
+});
+
+function ptv_codes_fixture(): void
+{
+	$GLOBALS['ptv_test_options']['ptv_codes'] = array(
+		'municipality' => array('783' => array('fi' => 'Säkylä'), '050' => array('fi' => 'Eura')),
+		'language'     => array('fi' => array('fi' => 'suomi', 'en' => 'Finnish'), 'sv' => array('fi' => 'ruotsi', 'en' => 'Swedish')),
+		'postal'       => array('28100' => array('fi' => 'PORI')),
+	);
+}
+
+test('renderer: service languages, area, alternative name and update date are shown', function () {
+	$f = ptv_fixture();
+	ptv_codes_fixture();
+	$svc = $f['service'];
+	$svc['serviceLanguages'] = array('fi', 'sv');
+	$svc['area'] = array('areaType' => 'LimitedArea', 'municipalities' => array('783', '050'), 'regions' => array(), 'wellbeingServicesCounties' => array());
+	$svc['publishedAt'] = '2026-03-05T10:15:00.000Z';
+	$svc['languageVersions']['fi']['alternativeName'] = 'Kirjasto';
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId']), '');
+	assert_contains('Palvelukielet</span> suomi, ruotsi', $html);
+	assert_contains('Saatavilla alueella</span> Säkylä, Eura', $html);
+	assert_contains('<span class="ptv-service__alternative-name">(Kirjasto)</span>', $html);
+	assert_contains('Tiedot päivitetty PTV:ssä 5.3.2026', $html);
+});
+
+test('renderer: whole country area and toggles off', function () {
+	$f = ptv_fixture();
+	ptv_codes_fixture();
+	$svc = $f['service'];
+	$svc['area'] = array('areaType' => 'WholeCountryExceptAland');
+	$svc['serviceLanguages'] = array('fi');
+	$svc['publishedAt'] = '2026-03-05T10:15:00.000Z';
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId']), '');
+	assert_contains('Saatavilla alueella</span> Koko maa paitsi Ahvenanmaa', $html);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showServiceLanguages' => false, 'showArea' => false, 'showUpdatedAt' => false), '');
+	assert_not_contains('Palvelukielet', $html);
+	assert_not_contains('Saatavilla alueella', $html);
+	assert_not_contains('Tiedot päivitetty', $html);
+});
+
+test('renderer: voucher is shown in the charge section', function () {
+	$f = ptv_fixture();
+	$svc = $f['service'];
+	$svc['languageVersions']['fi']['voucher'] = array('voucherType' => 'WithUrl', 'urls' => array(array('name' => 'Palvelusetelit', 'url' => 'https://example.org/setelit', 'additionalInformation' => null)));
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId']), '');
+	assert_contains('Palveluseteli</span> <a href="https://example.org/setelit"', $html);
+	$svc['languageVersions']['fi']['voucher'] = array('voucherType' => 'WithAdditionalInformation', 'additionalInformation' => 'Seteli käy yksityisillä.');
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId']), '');
+	assert_contains('Palveluseteli</span> Seteli käy yksityisillä.', $html);
+});
+
+test('renderer: e-service requirements and accessibility level are shown', function () {
+	$f = ptv_fixture();
+	$es = $f['eservice'];
+	$es['electronicIdentification'] = 'Required';
+	$es['electronicSignature'] = array('type' => 'Required', 'numberOfRequiredSignatures' => 1);
+	$es['languageVersions']['fi']['accessibilityClassificationLevel'] = 'PartiallyCompliant';
+	$es['serviceLanguages'] = array('fi');
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $es);
+	ptv_codes_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	assert_contains('Vaatii tunnistautumisen', $html);
+	assert_contains('Vaatii sähköisen allekirjoituksen', $html);
+	assert_contains('Täyttää saavutettavuusvaatimukset osittain', $html);
+	assert_contains('Palvelukielet</span> suomi', $html);
+});
+
+test('renderer: other responsible organisations and producers are listed', function () {
+	$f = ptv_fixture();
+	$svc = $f['service'];
+	$svc['otherResponsibleOrganizations'] = array('org-b');
+	$svc['producers'] = array(
+		'selfProducedProducers' => array('organizations' => array('org-a')),
+		'procuredProducers'     => array('organizations' => array(), 'other' => array(array('name' => array('fi' => 'Satakunnan Siivous Oy')))),
+		'otherProducers'        => array('organizations' => array('org-c'), 'other' => array()),
+	);
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	Ptv_Renderer::$organization_names = array('99999999-9999-9999-9999-999999999999' => 'Säkylän kunta', 'org-b' => 'Euran kunta', 'org-c' => 'Satakunnan hyvinvointialue');
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showOrganization' => true), '');
+	Ptv_Renderer::$organization_names = array();
+	assert_contains('Vastuuorganisaatio</span> Säkylän kunta', $html);
+	assert_contains('Muut vastuuorganisaatiot</span> Euran kunta', $html);
+	// PTV order: self produced, procured (organisations, then named others), other producers.
+	assert_contains('Palvelun tuottajat</span> Satakunnan Siivous Oy, Satakunnan hyvinvointialue', $html);
 });

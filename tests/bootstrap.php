@@ -189,6 +189,7 @@ final class Ptv_Store
 	public static function delete_all(): void { self::reset(); }
 }
 
+require_once __DIR__ . '/../includes/class-ptv-codes.php';
 require_once __DIR__ . '/../includes/class-ptv-translator.php';
 require_once __DIR__ . '/../includes/class-ptv-renderer.php';
 require_once __DIR__ . '/../includes/class-ptv-logger.php';
