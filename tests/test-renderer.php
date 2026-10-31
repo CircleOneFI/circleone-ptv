@@ -144,3 +144,11 @@ test('renderer: output is escaped', function () {
 	assert_not_contains('<img', $html);
 	assert_contains('&lt;img', $html);
 });
+
+test('renderer: summary duplicated at start of description is dropped', function () {
+	assert_same("Toinen kappale.", Ptv_Renderer::strip_leading_summary("Tiivistelmä.\n\n\nToinen kappale.", 'Tiivistelmä.'));
+	assert_same('', Ptv_Renderer::strip_leading_summary('Tiivistelmä.', 'Tiivistelmä.'));
+	assert_same('Tiivistelmä. Jatkuu samalla rivillä.', Ptv_Renderer::strip_leading_summary('Tiivistelmä. Jatkuu samalla rivillä.', 'Tiivistelmä.'), 'same paragraph is kept');
+	assert_same('Muu teksti.', Ptv_Renderer::strip_leading_summary('Muu teksti.', 'Tiivistelmä.'));
+	assert_same(null, Ptv_Renderer::strip_leading_summary(null, 'x'));
+});

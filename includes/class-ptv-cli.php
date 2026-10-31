@@ -79,6 +79,8 @@ final class Ptv_Cli
 
 	/**
 	 * Download the postal code list so addresses show the post office name.
+	 *
+	 * @subcommand postal-codes
 	 */
 	public function postal_codes(): void
 	{

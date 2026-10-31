@@ -14,8 +14,8 @@ final class Ptv_Api_Client
 {
 	public const PAGE_SIZE = 100;
 
-	/** Max number of ids passed in one comma separated filter. */
-	public const ID_CHUNK = 25;
+	/** Max number of ids per list filter; the gateway returns 400 above 20. */
+	public const ID_CHUNK = 20;
 
 	private string $base_url;
 	private string $api_key;
@@ -45,17 +45,21 @@ final class Ptv_Api_Client
 			return new WP_Error('ptv_no_api_key', 'PTV API key is not configured.');
 		}
 
-		$flat = array();
+		// Array values are sent as repeated parameters (key=a&key=b). The docs
+		// describe a comma separated list, but the gateway rejects that with 400.
+		$pairs = array();
 		foreach ($query as $key => $value) {
 			if ($value === null || $value === '' || $value === array()) {
 				continue;
 			}
-			$flat[$key] = is_array($value) ? implode(',', $value) : (string) $value;
+			foreach ((array) $value as $item) {
+				$pairs[] = rawurlencode((string) $key) . '=' . rawurlencode((string) $item);
+			}
 		}
 
 		$url = $this->base_url . '/api/v12/' . ltrim($path, '/');
-		if ($flat) {
-			$url = add_query_arg(array_map('rawurlencode', $flat), $url);
+		if ($pairs) {
+			$url .= '?' . implode('&', $pairs);
 		}
 
 		$this->request_count++;

@@ -88,7 +88,8 @@ final class Ptv_Renderer
 		}
 
 		if ($atts['showDescription']) {
-			$out .= self::text_section('description', array($gv['description'] ?? null, $sv['description'] ?? null), $lang, $sub, false);
+			$description = self::strip_leading_summary($sv['description'] ?? null, $atts['showSummary'] ? ($sv['summary'] ?? null) : null);
+			$out .= self::text_section('description', array($gv['description'] ?? null, $description), $lang, $sub, false);
 		}
 		if ($atts['showUserInstructions']) {
 			$out .= self::text_section('user_instructions', array($gv['userInstructions'] ?? null, $sv['userInstructions'] ?? null), $lang, $sub, true);
@@ -113,7 +114,7 @@ final class Ptv_Renderer
 		if ($atts['showOrganization'] && ! empty($service['organizationContentId'])) {
 			$org_name = self::organization_name((string) $service['organizationContentId'], $lang);
 			if ($org_name !== '') {
-				$out .= '<p class="ptv-service__organization"><span class="ptv-label">' . esc_html(Ptv_Lang::label('responsible_org', $lang)) . ':</span> ' . esc_html($org_name) . '</p>';
+				$out .= '<p class="ptv-service__organization"><span class="ptv-label">' . esc_html(Ptv_Lang::label('responsible_org', $lang)) . '</span> ' . esc_html($org_name) . '</p>';
 			}
 		}
 
@@ -121,6 +122,26 @@ final class Ptv_Renderer
 	}
 
 	/* ------------------------------------------------------------ sections */
+
+	/**
+	 * PTV authors often paste the summary as the first paragraph of the
+	 * description. When the summary is shown separately, drop that duplicate.
+	 */
+	public static function strip_leading_summary(?string $description, ?string $summary): ?string
+	{
+		if (! is_string($description) || ! is_string($summary) || trim($summary) === '') {
+			return $description;
+		}
+		$text = ltrim($description);
+		$lead = trim($summary);
+		if (str_starts_with($text, $lead)) {
+			$rest = substr($text, strlen($lead));
+			if ($rest === '' || preg_match('/^\s*\n/', $rest)) {
+				return ltrim($rest);
+			}
+		}
+		return $description;
+	}
 
 	/**
 	 * @param array<int, string|null> $texts GD text first, service text second.
@@ -388,6 +409,9 @@ final class Ptv_Renderer
 		}
 		$type  = (string) ($phone['type'] ?? 'DomesticPhone');
 		$dial  = trim((string) ($phone['dialCode'] ?? ''));
+		if ($dial !== '' && $dial[0] !== '+') {
+			$dial = '+' . ltrim($dial, '0');
+		}
 		$full  = $dial !== '' && $type !== 'DomesticPhone' ? $dial . ' ' . $number : $number;
 		$label = match ($type) {
 			'Fax'   => 'fax',

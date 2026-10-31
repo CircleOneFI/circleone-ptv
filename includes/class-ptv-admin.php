@@ -76,6 +76,16 @@ final class Ptv_Admin
 
 		$current['sync_enabled'] = ! empty($input['sync_enabled']);
 
+		// Verify the key against the selected environment so a wrong key is caught at save time.
+		$key = Ptv_Settings::api_key_from_constant() ? Ptv_Settings::api_key() : (string) $current['api_key'];
+		if ($key !== '') {
+			$base   = defined('PTV_API_BASE_URL') && PTV_API_BASE_URL ? (string) PTV_API_BASE_URL : Ptv_Settings::ENVIRONMENTS[$current['environment']];
+			$result = (new Ptv_Api_Client($base, $key, 15))->ping();
+			set_transient('ptv_key_check', is_wp_error($result) ? $result->get_error_message() : 'ok', 5 * MINUTE_IN_SECONDS);
+		} else {
+			delete_transient('ptv_key_check');
+		}
+
 		return $current;
 	}
 
@@ -93,6 +103,14 @@ final class Ptv_Admin
 				esc_url(admin_url('admin.php?page=' . self::MENU_SLUG)),
 				esc_html__('Avaa asetukset', 'wp-ptv-blocks')
 			);
+		}
+		if ($on_own_page && isset($_GET['settings-updated'])) {
+			$check = get_transient('ptv_key_check');
+			if ($check === 'ok') {
+				printf('<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html__('API-avain hyväksyttiin valitussa ympäristössä.', 'wp-ptv-blocks'));
+			} elseif (is_string($check) && $check !== '') {
+				printf('<div class="notice notice-error"><p>%s %s</p></div>', esc_html__('API-avain hylättiin:', 'wp-ptv-blocks'), esc_html($check));
+			}
 		}
 		if ($on_own_page && isset($_GET['ptv_msg'])) {
 			$messages = array(
@@ -143,6 +161,12 @@ final class Ptv_Admin
 		Ptv_Sync::cancel();
 		wp_safe_redirect(add_query_arg('ptv_msg', 'cancelled', admin_url('admin.php?page=' . self::MENU_SLUG)));
 		exit;
+	}
+
+	/** First four characters, then dots, then the length. Never the full key. */
+	public static function mask_key(string $key): string
+	{
+		return substr($key, 0, 4) . str_repeat('•', 6) . ' (' . strlen($key) . ' merkkiä)';
 	}
 
 	public static function render_page(): void
@@ -252,7 +276,10 @@ final class Ptv_Admin
 							<?php if (Ptv_Settings::api_key_from_constant()) : ?>
 								<p class="description"><?php esc_html_e('Avain on määritelty wp-config.php:ssä vakiolla PTV_API_KEY.', 'wp-ptv-blocks'); ?></p>
 							<?php else : ?>
-								<input type="password" id="ptv_api_key" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[api_key]" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo $key_set ? esc_attr__('(tallennettu, jätä tyhjäksi säilyttääksesi)', 'wp-ptv-blocks') : ''; ?>">
+								<input type="text" id="ptv_api_key" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[api_key]" value="" class="regular-text code" autocomplete="off" spellcheck="false" placeholder="<?php echo $key_set ? esc_attr__('(tallennettu, jätä tyhjäksi säilyttääksesi)', 'wp-ptv-blocks') : ''; ?>">
+								<?php if ($key_set) : ?>
+									<code><?php echo esc_html(self::mask_key(Ptv_Settings::api_key())); ?></code>
+								<?php endif; ?>
 								<?php if ($key_set) : ?>
 									<label><input type="checkbox" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[clear_api_key]" value="1"> <?php esc_html_e('Poista tallennettu avain', 'wp-ptv-blocks'); ?></label>
 								<?php endif; ?>
