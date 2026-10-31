@@ -138,8 +138,12 @@
 		font-weight: 600;
 	}
 
+	.ptv-channel .ptv-meta--service-languages {
+		margin-top: 0.75em;
+	}
+
 	.ptv-hours {
-		margin-block: 0.75em;
+		margin-block: 0.5em 0.75em;
 
 		.ptv-hours__lines {
 			list-style: none;

@@ -311,7 +311,32 @@ test('renderer: e-service requirements and accessibility level are shown', funct
 	assert_contains('Vaatii tunnistautumisen', $html);
 	assert_contains('Vaatii sähköisen allekirjoituksen', $html);
 	assert_contains('Täyttää saavutettavuusvaatimukset osittain', $html);
-	assert_contains('<dt class="ptv-label">Palvelukielet</dt><dd class="ptv-contact ptv-contact--languages">suomi</dd>', $html, 'channel languages are the first contact row');
+	assert_contains('<div class="ptv-meta ptv-meta--service-languages"><span class="ptv-label">Palvelukielet</span> suomi</div>', $html, 'channel languages sit next to the service hours');
+});
+
+test('renderer: contact groups are ordered web, email, phone, visiting address, postal address', function () {
+	$f = ptv_fixture();
+	ptv_codes_fixture();
+	$loc = $f['location'];
+	$loc['serviceLanguages'] = array('fi');
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $loc);
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	$order = array();
+	foreach (array('Verkkosivu', 'Sähköposti', 'Puhelin', 'Käyntiosoite', 'Postiosoite') as $label) {
+		$pos = strpos($html, '<dt class="ptv-label">' . $label . '</dt>');
+		if ($pos === false) {
+			throw new RuntimeException($label . ' missing');
+		}
+		$order[] = $pos;
+	}
+	$sorted = $order;
+	sort($sorted);
+	assert_same($sorted, $order, 'labels appear in the required order');
+	$languages = strpos($html, 'ptv-meta--service-languages');
+	$hours     = strpos($html, '<div class="ptv-hours">');
+	if ($languages === false || $hours === false || $languages > $hours || $languages < max($order)) {
+		throw new RuntimeException('languages must come after contacts and right before hours');
+	}
 });
 
 test('renderer: other responsible organisations and producers are listed', function () {

@@ -462,9 +462,6 @@ final class Ptv_Renderer
 		}
 
 		$rows = array();
-		if ($atts['showServiceLanguages'] && ! empty($channel['serviceLanguages'])) {
-			$rows[] = self::row('service_languages', 'languages', esc_html(self::language_names((array) $channel['serviceLanguages'], $lang)));
-		}
 		if ($type === 'ServiceLocation') {
 			$rows = array_merge(
 				$rows,
@@ -496,6 +493,11 @@ final class Ptv_Renderer
 			if ($items !== '') {
 				$body .= '<div class="ptv-channel__attachments"><span class="ptv-label">' . esc_html(Ptv_Lang::label('attachments', $lang)) . '</span><ul>' . $items . '</ul></div>';
 			}
+		}
+
+		// Languages and service hours sit together after the contacts.
+		if ($atts['showServiceLanguages'] && ! empty($channel['serviceLanguages'])) {
+			$body .= self::meta_line('service_languages', self::language_names((array) $channel['serviceLanguages'], $lang), $lang);
 		}
 
 		// Service hours: connection hours replace channel hours when given.
@@ -568,7 +570,16 @@ final class Ptv_Renderer
 		if (! $groups) {
 			return '';
 		}
-		$out = '<dl class="ptv-contacts">';
+		// Quick contact methods first, then visiting addresses, then postal ones.
+		$order  = array('web', 'email', 'phone', 'sms', 'fax', 'address', 'postal_address', 'delivery_address');
+		$sorted = array();
+		foreach ($order as $key) {
+			if (isset($groups[$key])) {
+				$sorted[$key] = $groups[$key];
+			}
+		}
+		$groups = $sorted + $groups;
+		$out    = '<dl class="ptv-contacts">';
 		foreach ($groups as $label_key => $values) {
 			$out .= '<dt class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</dt>';
 			foreach ($values as [$kind, $value]) {
