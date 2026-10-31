@@ -182,6 +182,27 @@ final class Ptv_Cli
 	}
 
 	/**
+	 * Show the last lines of the log file.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--lines=<n>]
+	 * : Number of lines (default 50).
+	 */
+	public function log(array $args, array $assoc_args): void
+	{
+		WP_CLI::log('Log destination: ' . Ptv_Logger::destination_label());
+		$lines = Ptv_Logger::tail((int) ($assoc_args['lines'] ?? 50));
+		if (! $lines) {
+			WP_CLI::warning('No log file lines available.');
+			return;
+		}
+		foreach ($lines as $line) {
+			WP_CLI::log($line);
+		}
+	}
+
+	/**
 	 * Download the postal code list so addresses show the post office name.
 	 *
 	 * @subcommand postal-codes

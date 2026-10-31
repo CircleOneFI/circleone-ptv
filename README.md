@@ -32,6 +32,8 @@ Kehityssivusto on Local-sovelluksen sivusto **PTV** (`http://ptv.local`, polku `
 
 WP-CLI: `wp ptv sync [--incremental]`, `wp ptv status`, `wp ptv ping`, `wp ptv postal-codes`, `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=20000] [--dry-run]`.
 
+Synkronoinnin ja käännösten loki kirjoitetaan tiedostoon: Seravolla oletuksena `/data/log/ptv-sync.log` (Seravo rotatoi `/data/log`-hakemiston lokit), muualla PHP:n error_logiin. Polun voi asettaa wp-config.php:ssä: `define('PTV_LOG_FILE', '/polku/ptv-sync.log');` (tyhjä merkkijono = vain error_log). Viimeiset rivit näkee komennolla `wp ptv log --lines=100`. Asetussivu näyttää lisäksi viimeisimmän ajon lokin tietokannasta.
+
 Seravolla WP-Cron toimii sellaisenaan. Vaihtoehtoisesti synkronoinnin voi ajaa palvelimen cronista: `0 6,18 * * * /usr/local/bin/wp ptv sync --incremental` ja `0 3 * * 0 /usr/local/bin/wp ptv sync`.
 
 ## Lisenssi

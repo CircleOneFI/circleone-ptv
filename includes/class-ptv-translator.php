@@ -421,6 +421,7 @@ final class Ptv_Translator
 				return $translated;
 			}
 			$this->chars_used += $sent;
+			Ptv_Logger::log('Translated', array('type' => $type, 'target' => $target, 'strings' => count($pending), 'chars' => $sent, 'total' => $this->chars_used));
 			$i = 0;
 			foreach ($pending as $key => [$kind, $_]) {
 				$value = (string) ($translated[$i++] ?? '');
@@ -459,21 +460,28 @@ final class Ptv_Translator
 		}
 		$source_lang = $this->pll_language($source);
 
+		// Translations keys entries by their text, so identical strings collapse into one
+		// entry. Send each distinct string once and map the results back by text.
+		$unique       = array_values(array_unique($strings));
 		$translations = new Translations();
-		foreach ($strings as $text) {
+		foreach ($unique as $text) {
 			$translations->add_entry(new Translation_Entry(array('singular' => $text)));
 		}
-		$this->requests += (int) ceil(count($strings) / 50);
+		$this->requests += (int) ceil(count($unique) / 50);
 		$result = $this->service->get_client()->translate($translations, $target_lang, $source_lang);
 		if (is_wp_error($result)) {
 			return $result;
 		}
-		$out = array();
+		$by_text = array();
 		foreach ($result->entries as $entry) {
-			$out[] = (string) ($entry->translations[0] ?? '');
+			$by_text[(string) $entry->singular] = (string) ($entry->translations[0] ?? '');
 		}
-		if (count($out) !== count($strings)) {
-			return new WP_Error('ptv_mt_incomplete', 'Machine translation returned an incomplete result.');
+		$out = array();
+		foreach ($strings as $text) {
+			if (! isset($by_text[$text])) {
+				return new WP_Error('ptv_mt_incomplete', 'Machine translation returned an incomplete result.');
+			}
+			$out[] = $by_text[$text];
 		}
 		return $out;
 	}

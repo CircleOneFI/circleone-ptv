@@ -271,6 +271,10 @@ final class Ptv_Admin
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><?php esc_html_e('Lokitiedosto', 'wp-ptv-blocks'); ?></th>
+						<td><code><?php echo esc_html(Ptv_Logger::destination_label()); ?></code> <span class="description"><?php esc_html_e('Polun voi vaihtaa vakiolla PTV_LOG_FILE. WP-CLI: wp ptv log', 'wp-ptv-blocks'); ?></span></td>
+					</tr>
+					<tr>
 						<th scope="row"><?php esc_html_e('Konekäännös (DeepL)', 'wp-ptv-blocks'); ?></th>
 						<td>
 							<?php

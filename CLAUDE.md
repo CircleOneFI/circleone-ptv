@@ -18,6 +18,10 @@ WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services
 - V12 `contentId` values equal V11 ids, so V11's open (keyless) API can be used to look up organization ids: `GET https://api.palvelutietovaranto.suomi.fi/api/v11/Organization/area/Municipality/code/<kuntakoodi>` then `/api/v11/Organization/list?guids=...`.
 - Phone numbers come with `dialCode` "358" without a plus sign.
 
+## Logging
+
+`Ptv_Logger::log()` appends one line per event to `/data/log/ptv-sync.log` on Seravo (or `PTV_LOG_FILE`), otherwise to PHP `error_log()`. The short in-database log in `ptv_sync_state` is only for the admin page. Use `wp ptv log` to read the file.
+
 ## Testing
 
 `php tests/run.php` runs dependency-free PHP tests against the formatter, markdown and renderer classes with WordPress functions stubbed in `tests/bootstrap.php`.

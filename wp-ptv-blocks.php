@@ -25,6 +25,7 @@ define('PTV_BLOCKS_FILE', __FILE__);
 define('PTV_BLOCKS_DIR', __DIR__);
 define('PTV_BLOCKS_URL', plugin_dir_url(__FILE__));
 
+require_once PTV_BLOCKS_DIR . '/includes/class-ptv-logger.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-settings.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-api-client.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-store.php';

@@ -109,6 +109,7 @@ final class Ptv_Sync
 		if (count($state['log']) > 200) {
 			$state['log'] = array_slice($state['log'], -200);
 		}
+		Ptv_Logger::log($message, array('run' => $state['run'] ?? '-', 'mode' => $state['mode'] ?? '-'));
 	}
 
 	/* ---------------------------------------------------------------- entry */
@@ -379,7 +380,8 @@ final class Ptv_Sync
 			$subject = sprintf('[%s] PTV-synkronointi toimii taas', $site);
 			$body    = sprintf("PTV-synkronointi onnistui jälleen sivustolla %s.\n\nLoki:\n%s\n\nAsetukset: %s\n", $site, $log, $url);
 		}
-		wp_mail($to, $subject, $body);
+		$sent = wp_mail($to, $subject, $body);
+		Ptv_Logger::log('Notification ' . $kind . ' ' . ($sent ? 'sent' : 'FAILED'), array('to' => $to, 'run' => $state['run'] ?? '-'));
 	}
 
 	/* ---------------------------------------------------------------- steps */
