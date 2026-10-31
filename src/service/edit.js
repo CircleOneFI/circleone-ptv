@@ -239,6 +239,13 @@ export default function Edit( { attributes, setAttributes } ) {
 									__nextHasNoMarginBottom
 								/>
 							) ) }
+							<ToggleControl
+								label={ __( 'Vain yksi auki kerrallaan', 'wp-ptv-blocks' ) }
+								help={ __( 'Muut saman ryhmän kortit sulkeutuvat, kun yksi avataan (selaimen oma toiminto, ei JavaScriptiä).', 'wp-ptv-blocks' ) }
+								checked={ attributes.accordionExclusive }
+								onChange={ toggle( 'accordionExclusive' ) }
+								__nextHasNoMarginBottom
+							/>
 							<ToggleControl label={ __( 'Palveluajat', 'wp-ptv-blocks' ) } checked={ attributes.showServiceHours } onChange={ toggle( 'showServiceHours' ) } __nextHasNoMarginBottom />
 							<ToggleControl label={ __( 'Kanavan kuvausteksti', 'wp-ptv-blocks' ) } checked={ attributes.showChannelDescription } onChange={ toggle( 'showChannelDescription' ) } __nextHasNoMarginBottom />
 						</>

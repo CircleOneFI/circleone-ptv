@@ -44,6 +44,7 @@ final class Ptv_Renderer
 			'showArea'             => true,
 			'showUpdatedAt'        => true,
 			'accordionChannelTypes' => array('ServiceLocation'),
+			'accordionExclusive'   => true,
 		);
 	}
 
@@ -522,7 +523,11 @@ final class Ptv_Renderer
 
 		// Native accordion: details/summary needs no JavaScript and stays accessible.
 		if (in_array($type, (array) $atts['accordionChannelTypes'], true)) {
-			return '<details class="' . $class . ' ptv-channel--collapsible"' . $id_attr . '>'
+			// Same name within a group: the browser keeps only one open (details name attribute, no JS).
+			$name_attr = ! empty($atts['accordionExclusive'])
+				? ' name="' . esc_attr('ptv-' . (string) ($atts['serviceId'] ?? '') . '-' . strtolower($type)) . '"'
+				: '';
+			return '<details class="' . $class . ' ptv-channel--collapsible"' . $name_attr . $id_attr . '>'
 				. '<summary class="ptv-channel__summary-toggle">' . $heading . '</summary>'
 				. $body
 				. '</details>';

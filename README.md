@@ -131,6 +131,7 @@ Lohko lisätään kuten mikä tahansa Gutenberg-lohko (kategoria **Palvelutietov
 | Näytä asiointikanavat, kanavatyypit | kaikki tyypit | Kanavat ryhmiteltyinä tyypeittäin |
 | Ryhmien järjestys | verkkoasiointi, verkkosivut, puhelinasiointi, lomakkeet, palvelupaikat | Lyhyet ryhmät ensin; palvelupaikkoja voi olla kymmeniä. Ryhmän sisällä kanavat ovat aakkosjärjestyksessä. |
 | Näytä haitarina | palvelupaikat | Valitut kanavatyypit näytetään avattavina otsikkoina (HTML `details`/`summary`, ei JavaScriptiä) |
+| Vain yksi auki kerrallaan | päällä | Saman ryhmän kortit sulkevat toisensa selaimen `details name` -toiminnolla (Chrome 120+, Safari 17.2+, Firefox 130+; vanhemmat selaimet pitävät useita auki) |
 | Palveluajat, kanavan kuvausteksti | ajat päällä, kuvaus pois | Kanavakohtaiset tiedot. Verkkoasioinnille näytetään aina tunnistautumis- ja allekirjoitusvaatimus sekä saavutettavuustaso. |
 
 Renderöinti noudattaa PTV:n käsittelysääntöjä:

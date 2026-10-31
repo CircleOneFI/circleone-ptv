@@ -336,7 +336,7 @@ test('renderer: other responsible organisations and producers are listed', funct
 test('renderer: service locations are native details/summary accordions by default', function () {
 	$f = ptv_fixture();
 	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
-	assert_contains('<details class="ptv-channel ptv-channel--servicelocation ptv-channel--collapsible" data-ptv-channel="' . $f['location']['contentId'] . '"><summary class="ptv-channel__summary-toggle"><h5 class="ptv-channel__name">Pääkirjasto</h5></summary>', $html);
+	assert_contains('<details class="ptv-channel ptv-channel--servicelocation ptv-channel--collapsible" name="ptv-' . $f['service']['contentId'] . '-servicelocation" data-ptv-channel="' . $f['location']['contentId'] . '"><summary class="ptv-channel__summary-toggle"><h5 class="ptv-channel__name">Pääkirjasto</h5></summary>', $html);
 	assert_contains('<div class="ptv-channel ptv-channel--eservice" data-ptv-channel="' . $f['eservice']['contentId'] . '">', $html, 'e-services stay open');
 	assert_contains('</details>', $html);
 });
@@ -369,4 +369,13 @@ test('renderer: channel group order is configurable', function () {
 	// Types missing from the order still render, after the ordered ones.
 	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'channelTypeOrder' => array('ServiceLocation')), '');
 	assert_contains('ptv-channels__group--eservice', $html);
+});
+
+test('renderer: accordion channels in a group share a name so only one stays open', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionChannelTypes' => array('ServiceLocation', 'EService')), '');
+	assert_contains('<details class="ptv-channel ptv-channel--servicelocation ptv-channel--collapsible" name="ptv-' . $f['service']['contentId'] . '-servicelocation"', $html);
+	assert_contains('<details class="ptv-channel ptv-channel--eservice ptv-channel--collapsible" name="ptv-' . $f['service']['contentId'] . '-eservice"', $html, 'each group is its own accordion');
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionExclusive' => false), '');
+	assert_not_contains(' name="ptv-', $html);
 });

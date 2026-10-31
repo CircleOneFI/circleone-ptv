@@ -33,7 +33,8 @@
 		"showServiceLanguages": { "type": "boolean", "default": true },
 		"showArea": { "type": "boolean", "default": true },
 		"showUpdatedAt": { "type": "boolean", "default": true },
-		"accordionChannelTypes": { "type": "array", "default": [ "ServiceLocation" ] }
+		"accordionChannelTypes": { "type": "array", "default": [ "ServiceLocation" ] },
+		"accordionExclusive": { "type": "boolean", "default": true }
 	},
 	"supports": {
 		"html": false,
