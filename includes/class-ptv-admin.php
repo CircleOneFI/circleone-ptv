@@ -386,7 +386,7 @@ final class Ptv_Admin
 						<td>
 							<label><input type="checkbox" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_enabled]" value="1" <?php checked(! empty($settings['translation_enabled'])); ?>> <?php esc_html_e('Käännä puuttuvat kieliversiot Polylang Pron DeepL-palvelulla synkronoinnin yhteydessä', 'wp-ptv-blocks'); ?></label>
 							<p style="margin-top:8px">
-								<label><input type="radio" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_scope]" value="used" <?php checked($settings['translation_scope'], 'used'); ?>> <?php esc_html_e('Vain julkaistuilla sivuilla olevien lohkojen palvelut (suositus)', 'wp-ptv-blocks'); ?></label><br>
+								<label><input type="radio" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_scope]" value="used" <?php checked($settings['translation_scope'], 'used'); ?>> <?php esc_html_e('Vain julkaistuissa, yksityisissä tai ajastetuissa sisällöissä olevien lohkojen palvelut (suositus)', 'wp-ptv-blocks'); ?></label><br>
 								<label><input type="radio" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[translation_scope]" value="all" <?php checked($settings['translation_scope'], 'all'); ?>> <?php esc_html_e('Kaikki synkronoidut palvelut', 'wp-ptv-blocks'); ?></label>
 							</p>
 							<label for="ptv_translation_char_budget"><?php esc_html_e('Merkkibudjetti per synkronointi', 'wp-ptv-blocks'); ?></label>

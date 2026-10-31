@@ -54,18 +54,28 @@ test('translator: clear_translations removes one language or all of them', funct
 	assert_same(false, Ptv_Translator::clear_translations($pid, array('uk')), 'nothing left to clear');
 });
 
+function post_row(int $id, string $status, string $type, string $content): array
+{
+	return array('ID' => $id, 'post_status' => $status, 'post_type' => $type, 'post_content' => $content);
+}
+
+/** A ptv/service block whose service id is the digit repeated. */
+function service_block(string $n): string
+{
+	return '<!-- wp:ptv/service {"serviceId":"' . str_repeat($n, 8) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 12) . '"} /-->';
+}
+
 test('translator: scope "used" counts blocks in published, private and scheduled posts only, never drafts or pending', function () {
 	global $wpdb;
 	$block = static fn(string $n) => '<!-- wp:ptv/service {"serviceId":"' . str_repeat($n, 8) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 12) . '"} /-->';
 	$wpdb->rows = array(
-		array('publish', 'page', $block('1')),
-		array('draft',   'page', $block('2')), // a contributor can save this
-		array('pending', 'page', $block('3')), // and submit this for review
-		array('private', 'page', $block('4')),
-		array('future',  'page', $block('5')),
-		array('publish', 'revision', $block('6')),
-		array('trash',   'page', $block('7')),
-		array('publish', 'page', '<!-- wp:paragraph --><p>"serviceId":"88888888-8888-8888-8888-888888888888"</p><!-- /wp:paragraph -->'),
+		post_row(1, 'publish', 'page', $block('1')),
+		post_row(2, 'draft',   'page', $block('2')), // a contributor can save this
+		post_row(3, 'pending', 'page', $block('3')), // and submit this for review
+		post_row(4, 'private', 'page', $block('4')),
+		post_row(5, 'future',  'page', $block('5')),
+		post_row(6, 'publish', 'revision', $block('6')),
+		post_row(7, 'trash',   'page', $block('7')),
 	);
 	$ids = Ptv_Translator::services_used_in_blocks();
 	$wpdb->rows = array();
@@ -75,4 +85,35 @@ test('translator: scope "used" counts blocks in published, private and scheduled
 		'44444444-4444-4444-4444-444444444444',
 		'55555555-5555-5555-5555-555555555555',
 	), $ids);
+});
+
+test('translator: scope "used" counts only viewable post types, not stored form messages or the plugin\'s own posts', function () {
+	global $wpdb;
+	$wpdb->rows = array(
+		post_row(1, 'publish', 'page', service_block('1')),
+		post_row(2, 'publish', 'post', service_block('2')),
+		post_row(3, 'publish', 'flamingo_inbound', service_block('3')), // a stored contact form message, anonymous input
+		post_row(4, 'publish', 'ptv_service', service_block('4')),
+	);
+	$ids = Ptv_Translator::services_used_in_blocks();
+	$wpdb->rows = array();
+	sort($ids);
+	assert_same(array('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222'), $ids);
+});
+
+test('translator: scope "used" reads service ids from ptv/service blocks only, including nested ones and synced patterns', function () {
+	global $wpdb;
+	$wpdb->rows = array(
+		// The marker in a paragraph plus a bare id string must not count: one marker must not unlock any number of ids.
+		post_row(1, 'publish', 'page', '<!-- wp:paragraph --><p>wp:ptv/service "serviceId":"11111111-1111-1111-1111-111111111111"</p><!-- /wp:paragraph -->'),
+		post_row(2, 'publish', 'page', '<!-- wp:group {"layout":{"type":"constrained"}} --><div class="wp-block-group">' . service_block('2') . '</div><!-- /wp:group -->'),
+		post_row(3, 'publish', 'page', '<!-- wp:block {"ref":42} /-->'),
+		post_row(42, 'publish', 'wp_block', service_block('3')), // synced pattern used by page 3
+		post_row(43, 'publish', 'wp_block', service_block('4')), // synced pattern nobody uses
+		post_row(5, 'publish', 'page', '<!-- wp:ptv/service {"serviceId":"not-a-uuid"} /-->'),
+	);
+	$ids = Ptv_Translator::services_used_in_blocks();
+	$wpdb->rows = array();
+	sort($ids);
+	assert_same(array('22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333'), $ids);
 });

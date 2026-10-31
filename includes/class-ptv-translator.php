@@ -199,30 +199,70 @@ class Ptv_Translator
 	}
 
 	/**
-	 * Content ids of services referenced by ptv/service blocks in published,
-	 * private and scheduled posts. Drafts and pending posts do not count: a
-	 * contributor can save those, and they would let anyone with an account
-	 * queue the whole catalogue for machine translation.
+	 * Content ids of services placed in ptv/service blocks in published,
+	 * private and scheduled posts of viewable post types, synced patterns
+	 * included. Drafts, pending posts and hidden post types (stored form
+	 * messages, this plugin's own posts) do not count: low-privilege or
+	 * anonymous input lands there, and it must not be able to queue the whole
+	 * catalogue for machine translation. Ids are read from block attributes,
+	 * never from free text.
 	 *
 	 * @return string[]
 	 */
 	public static function services_used_in_blocks(): array
 	{
 		global $wpdb;
-		$like = '%' . $wpdb->esc_like('wp:ptv/service') . '%';
+		$types = array_values(array_filter(get_post_types(array(), 'names'), 'is_post_type_viewable'));
+		if (! $types) {
+			return array();
+		}
 		$rows = $wpdb->get_col($wpdb->prepare(
-			"SELECT post_content FROM {$wpdb->posts} WHERE post_status IN ('publish','private','future') AND post_type NOT IN ('revision') AND post_content LIKE %s",
-			$like
+			"SELECT post_content FROM {$wpdb->posts} WHERE post_status IN ('publish','private','future') AND post_type IN (" . implode(',', array_fill(0, count($types), '%s')) . ') AND (post_content LIKE %s OR post_content LIKE %s)',
+			...array_merge($types, array('%' . $wpdb->esc_like('wp:ptv/service') . '%', '%' . $wpdb->esc_like('wp:block ') . '%'))
 		));
-		$ids = array();
+		$ids  = array();
+		$refs = array();
 		foreach ((array) $rows as $content) {
-			if (preg_match_all('/"serviceId"\s*:\s*"([0-9a-f-]{36})"/i', (string) $content, $m)) {
-				foreach ($m[1] as $id) {
-					$ids[strtolower($id)] = true;
-				}
+			self::collect_block_services(parse_blocks((string) $content), $ids, $refs);
+		}
+		// Synced patterns are wp_block posts, not viewable themselves: follow the references from the posts above.
+		$seen = array();
+		while ($pending = array_diff_key($refs, $seen)) {
+			$seen += $pending;
+			$batch = array_map('intval', array_keys($pending));
+			$rows  = $wpdb->get_col($wpdb->prepare(
+				"SELECT post_content FROM {$wpdb->posts} WHERE post_type IN ('wp_block') AND post_status IN ('publish') AND ID IN (" . implode(',', array_fill(0, count($batch), '%d')) . ')',
+				...$batch
+			));
+			foreach ((array) $rows as $content) {
+				self::collect_block_services(parse_blocks((string) $content), $ids, $refs);
 			}
 		}
 		return array_keys($ids);
+	}
+
+	/**
+	 * Service ids of ptv/service blocks and post ids of synced patterns, recursing into inner blocks.
+	 *
+	 * @param array<string, true> $ids
+	 * @param array<int, true>    $refs
+	 */
+	private static function collect_block_services(array $blocks, array &$ids, array &$refs): void
+	{
+		foreach ($blocks as $block) {
+			$name = (string) ($block['blockName'] ?? '');
+			if ($name === 'ptv/service') {
+				$id = strtolower((string) ($block['attrs']['serviceId'] ?? ''));
+				if (preg_match('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/', $id)) {
+					$ids[$id] = true;
+				}
+			} elseif ($name === 'core/block' && ! empty($block['attrs']['ref'])) {
+				$refs[(int) $block['attrs']['ref']] = true;
+			}
+			if (! empty($block['innerBlocks']) && is_array($block['innerBlocks'])) {
+				self::collect_block_services($block['innerBlocks'], $ids, $refs);
+			}
+		}
 	}
 
 	/* ------------------------------------------------------------ apply at render time */

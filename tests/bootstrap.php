@@ -77,34 +77,77 @@ class Translations
 /* ---- Polylang stub: only what Ptv_Translator::pll_language() needs ---- */
 function PLL() { return (object) array('model' => new class { public function get_language($slug) { return (object) array('slug' => $slug, 'locale' => $slug); } }); }
 
+/* ---- post types: name => viewable. The plugin's own types and wp_block are hidden, like in WordPress. ---- */
+$GLOBALS['ptv_test_post_types'] = array('post' => true, 'page' => true, 'attachment' => true, 'revision' => false, 'wp_block' => false, 'ptv_service' => false, 'ptv_channel' => false, 'ptv_gd' => false, 'flamingo_inbound' => false);
+function get_post_types($args = array(), $output = 'names') { return array_keys($GLOBALS['ptv_test_post_types']); }
+function is_post_type_viewable($type) { return ! empty($GLOBALS['ptv_test_post_types'][is_object($type) ? $type->name : $type]); }
+
 /* ---- $wpdb double: an in-memory posts table, only what services_used_in_blocks() needs ---- */
 class Ptv_Test_Wpdb
 {
 	public string $posts = 'wp_posts';
-	/** @var array<int, array{0:string,1:string,2:string}> [post_status, post_type, post_content] */
+	/** @var array<int, array{ID:int, post_status:string, post_type:string, post_content:string}> */
 	public array $rows = array();
 	public function esc_like($text) { return addcslashes((string) $text, '_%\\'); }
-	public function prepare($query, ...$args) { foreach ($args as $arg) { $query = preg_replace('/%s/', "'" . addslashes((string) $arg) . "'", $query, 1); } return $query; }
-	/** Understands: post_status IN (...), post_type NOT IN (...), post_content LIKE '%...%'. */
+	/** Each %s or %d takes the next argument, inserted literally (no replacement-string parsing of $1 or backslashes). */
+	public function prepare($query, ...$args)
+	{
+		return preg_replace_callback('/%[sd]/', static function () use (&$args) {
+			$arg = array_shift($args);
+			return is_int($arg) ? (string) $arg : "'" . addslashes((string) $arg) . "'";
+		}, $query);
+	}
+	/** Understands: post_status IN (...), post_type IN (...), post_type NOT IN (...), ID IN (...), post_content LIKE '%...%' (any of several). */
 	public function get_col($sql)
 	{
-		preg_match("/post_status IN \(([^)]*)\)/", $sql, $s);
-		preg_match("/post_type NOT IN \(([^)]*)\)/", $sql, $t);
-		preg_match("/post_content LIKE '%(.*?)%'/", $sql, $l);
-		$statuses = $s ? str_getcsv(str_replace("'", '"', $s[1])) : null;
-		$not_types = $t ? str_getcsv(str_replace("'", '"', $t[1])) : array();
-		$needle    = $l ? stripcslashes($l[1]) : '';
+		$list = static function (string $pattern) use ($sql): ?array {
+			if (! preg_match($pattern, $sql, $m)) { return null; }
+			preg_match_all("/'([^']*)'|(\d+)/", $m[1], $v);
+			return array_map(static fn($q, $d) => $q !== '' ? $q : $d, $v[1], $v[2]);
+		};
+		$statuses  = $list("/post_status IN \(([^)]*)\)/");
+		$types     = $list("/post_type IN \(([^)]*)\)/");
+		$not_types = $list("/post_type NOT IN \(([^)]*)\)/") ?? array();
+		$ids       = $list("/\bID IN \(([^)]*)\)/");
+		preg_match_all("/post_content LIKE '%(.*?)%'/", $sql, $l);
+		$needles = array_map('stripcslashes', $l[1]);
 		$out = array();
-		foreach ($this->rows as [$status, $type, $content]) {
-			if ($statuses !== null && ! in_array($status, $statuses, true)) { continue; }
-			if (in_array($type, $not_types, true)) { continue; }
-			if ($needle !== '' && ! str_contains($content, $needle)) { continue; }
-			$out[] = $content;
+		foreach ($this->rows as $row) {
+			if ($statuses !== null && ! in_array($row['post_status'], $statuses, true)) { continue; }
+			if ($types !== null && ! in_array($row['post_type'], $types, true)) { continue; }
+			if (in_array($row['post_type'], $not_types, true)) { continue; }
+			if ($ids !== null && ! in_array((string) $row['ID'], $ids, true)) { continue; }
+			if ($needles && ! array_filter($needles, static fn($n) => str_contains($row['post_content'], $n))) { continue; }
+			$out[] = $row['post_content'];
 		}
 		return $out;
 	}
 }
 $GLOBALS['wpdb'] = new Ptv_Test_Wpdb();
+function get_post($id) { foreach ($GLOBALS['wpdb']->rows as $row) { if ($row['ID'] === (int) $id) { return (object) $row; } } return null; }
+
+/* ---- parse_blocks stub: block comment delimiters with attributes and nesting, enough for the translator ---- */
+function parse_blocks($content)
+{
+	$root  = array('innerBlocks' => array());
+	$stack = array(&$root);
+	preg_match_all('#<!--\s+(/)?wp:([a-z][a-z0-9_-]*/)?([a-z][a-z0-9_-]*)\s*(\{.*?\})?\s*(/)?-->#s', (string) $content, $m, PREG_SET_ORDER);
+	foreach ($m as $t) {
+		$name = ($t[2] !== '' ? $t[2] : 'core/') . $t[3];
+		if ($t[1] === '/') {
+			array_pop($stack);
+			continue;
+		}
+		$block = array('blockName' => $name, 'attrs' => ($t[4] ?? '') !== '' ? (array) json_decode($t[4], true) : array(), 'innerBlocks' => array(), 'innerHTML' => '', 'innerContent' => array());
+		$parent = &$stack[count($stack) - 1];
+		$parent['innerBlocks'][] = $block;
+		if (($t[5] ?? '') !== '/') {
+			$stack[] = &$parent['innerBlocks'][count($parent['innerBlocks']) - 1];
+		}
+		unset($parent);
+	}
+	return $root['innerBlocks'];
+}
 
 class WP_Error
 {

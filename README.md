@@ -212,7 +212,7 @@ Konekäännös tehdään synkronoinnin `translate`-vaiheessa (perustelut tiedost
 - Lisäosa käyttää Polylang Pron aktiivista konekäännöspalvelua ja sen DeepL-avainta. Omaa avainta ei tarvita.
 - Vain muuttuneet tekstit lähetetään. Jokaisesta kentästä tallennetaan lähdetekstin tiiviste.
 - PTV:n oma kieliversio voittaa aina konekäännöksen.
-- Oletuksena käännetään vain julkaistuissa, yksityisissä tai ajastetuissa sivuissa olevien lohkojen palvelut kanavineen ja pohjakuvauksineen. Luonnokset ja tarkistusta odottavat sivut eivät kuluta kiintiötä, koska niitä voi tallentaa kuka tahansa kirjoittaja. Asetuksella voi kääntää kaikki.
+- Oletuksena käännetään vain julkaistuissa, yksityisissä tai ajastetuissa sisällöissä (julkiset sisältötyypit, synkronoidut mallit mukaan lukien) olevien `ptv/service`-lohkojen palvelut kanavineen ja pohjakuvauksineen. Luonnokset, tarkistusta odottavat sisällöt ja piilotetut sisältötyypit, kuten tallennetut lomakeviestit, eivät kuluta kiintiötä, koska niihin päätyy kirjoittajien ja anonyymien syötettä. Asetuksella voi kääntää kaikki.
 - Merkkibudjetti per ajo (oletus 50 000) rajoittaa DeepL-kiintiön kulutusta.
 - Käännettävät kentät: palvelun, pohjakuvauksen ja kanavien tekstit, puhelinnumeroiden ja linkkien lisätiedot, palveluaikojen otsikot ja lisätiedot, osoitteiden lisätiedot, liitosten omat tekstit sekä käyttöliittymän otsikot (kerran per kieli). Osoitteita, numeroita ja URL-osoitteita ei käännetä.
 - Markdown-kentät muunnetaan HTML:ksi ennen käännöstä, ja tallennettu käännös on HTML, joka suodatetaan `wp_kses`-sallittujen tagien läpi.
