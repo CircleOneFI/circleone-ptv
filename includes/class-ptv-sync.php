@@ -32,11 +32,34 @@ final class Ptv_Sync
 	public const CRON_FULL        = 'ptv_sync_full_scheduled';
 	public const CRON_TICK        = 'ptv_sync_tick';
 
+	/** Option that marks a worker inside work(). Prevents two workers from sharing one run. */
+	public const LOCK_OPTION  = 'ptv_sync_lock';
+	public const LOCK_TIMEOUT = 10 * MINUTE_IN_SECONDS;
+
 	public const REQUESTS_PER_TICK = 25;
 	public const TICK_DELAY        = 5;
 
 	/** Slack subtracted from the last successful run start for incremental fetches. */
 	public const SINCE_SLACK = HOUR_IN_SECONDS;
+
+	/** Seconds to wait before retrying a failed API call. Tests set this to 0. */
+	public static int $retry_delay = 2;
+
+	/** @var callable|null Returns a Ptv_Api_Client. Tests inject a fake. */
+	public static $client_factory = null;
+
+	/** @var callable|null Returns a Ptv_Translator for a budget. Tests inject a fake. */
+	public static $translator_factory = null;
+
+	private static function make_client(): Ptv_Api_Client
+	{
+		return self::$client_factory ? (self::$client_factory)() : new Ptv_Api_Client();
+	}
+
+	private static function make_translator(?int $budget)
+	{
+		return self::$translator_factory ? (self::$translator_factory)($budget) : new Ptv_Translator($budget);
+	}
 
 	public static function register_hooks(): void
 	{
@@ -132,7 +155,12 @@ final class Ptv_Sync
 	 * Begin a run. Incremental falls back to full when no full run has
 	 * succeeded yet. Returns false when a run is already in progress.
 	 */
-	public static function start(string $mode = 'full'): bool
+	/**
+	 * @param bool $schedule Schedule a cron tick to do the work. Callers that run
+	 *                       the sync themselves (CLI, admin button) pass false so
+	 *                       cron does not become a second worker on the same run.
+	 */
+	public static function start(string $mode = 'full', bool $schedule = true): bool
 	{
 		if (self::is_running() && (time() - (int) (self::state()['updated_at'] ?? 0)) < 2 * HOUR_IN_SECONDS) {
 			return false;
@@ -184,7 +212,9 @@ final class Ptv_Sync
 		);
 		self::log($state, sprintf('%s sync started (run %s, %s%s).', ucfirst($mode), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : ''));
 		self::save_state($state);
-		self::schedule_tick();
+		if ($schedule) {
+			self::schedule_tick();
+		}
 		return true;
 	}
 
@@ -200,7 +230,7 @@ final class Ptv_Sync
 		if (! self::is_running()) {
 			return;
 		}
-		self::work(self::REQUESTS_PER_TICK);
+		self::work(self::REQUESTS_PER_TICK); // false when another worker holds the lock: retry later
 		if (self::is_running()) {
 			self::schedule_tick();
 		}
@@ -213,7 +243,9 @@ final class Ptv_Sync
 	{
 		$deadline = $time_budget > 0 ? time() + $time_budget : PHP_INT_MAX;
 		while (self::is_running() && time() < $deadline) {
-			self::work(50);
+			if (! self::work(50)) {
+				break; // another worker owns the run; let cron continue it
+			}
 			if ($progress) {
 				$progress(self::state());
 			}
@@ -226,10 +258,48 @@ final class Ptv_Sync
 
 	/* ---------------------------------------------------------------- work */
 
-	private static function work(int $max_requests): void
+	/**
+	 * Do a bounded amount of work under the run lock.
+	 *
+	 * @return bool False when another worker holds the lock and nothing was done.
+	 */
+	private static function work(int $max_requests): bool
+	{
+		if (! self::acquire_lock()) {
+			return false;
+		}
+		try {
+			self::work_locked($max_requests);
+		} finally {
+			delete_option(self::LOCK_OPTION);
+		}
+		return true;
+	}
+
+	/**
+	 * add_option() is a single INSERT, so only one worker can create the lock.
+	 * A lock older than LOCK_TIMEOUT belongs to a worker that died and is taken over.
+	 */
+	private static function acquire_lock(): bool
+	{
+		if (add_option(self::LOCK_OPTION, time(), '', false)) {
+			return true;
+		}
+		$held = (int) get_option(self::LOCK_OPTION, 0);
+		if ($held > 0 && (time() - $held) < self::LOCK_TIMEOUT) {
+			return false;
+		}
+		delete_option(self::LOCK_OPTION);
+		return add_option(self::LOCK_OPTION, time(), '', false);
+	}
+
+	private static function work_locked(int $max_requests): void
 	{
 		$state      = self::state();
-		$client     = new Ptv_Api_Client();
+		if (($state['status'] ?? '') !== 'running') {
+			return;
+		}
+		$client     = self::make_client();
 		$translator = null;
 
 		try {
@@ -240,7 +310,18 @@ final class Ptv_Sync
 				}
 				$step = $state['step'];
 				if ($step === 'translate' && ! $translator) {
-					$translator = new Ptv_Translator();
+					// The character budget is per run, not per translator instance: each
+					// tick gets what is left after the characters already spent this run.
+					$remaining  = self::remaining_budget($state);
+					$translator = $remaining === 0 ? null : self::make_translator($remaining);
+					if ($translator === null) {
+						self::log($state, 'Translate: budget exhausted for this run.');
+						$state['step'] = self::next_step($state, 'translate');
+						if ($state['step'] === 'done') {
+							self::finish($state);
+						}
+						continue;
+					}
 				}
 				$done = match ($step) {
 					'services'    => self::step_services($state, $client),
@@ -272,6 +353,18 @@ final class Ptv_Sync
 		$state['mt_chars']  += $translator ? $translator->take_chars() : 0;
 		$state['updated_at'] = time();
 		self::save_state($state);
+	}
+
+	/**
+	 * Characters this run may still send: null = unlimited, 0 = nothing left.
+	 */
+	private static function remaining_budget(array $state): ?int
+	{
+		$budget = (int) Ptv_Settings::get('translation_char_budget');
+		if ($budget <= 0) {
+			return null;
+		}
+		return max(0, $budget - (int) ($state['mt_chars'] ?? 0));
 	}
 
 	private static function next_step(array $state, string $step): string
@@ -350,7 +443,9 @@ final class Ptv_Sync
 			self::abort($state);
 			return true;
 		}
-		sleep(2);
+		if (self::$retry_delay > 0) {
+			sleep(self::$retry_delay);
+		}
 		return false;
 	}
 
@@ -663,13 +758,13 @@ final class Ptv_Sync
 	 */
 	private static function step_translate(array &$state, ?Ptv_Translator $translator): bool
 	{
-		if (! Ptv_Settings::get('translation_enabled') || ! $translator || ! Ptv_Translator::is_available()) {
-			if (Ptv_Settings::get('translation_enabled') && ! Ptv_Translator::is_available()) {
+		if (! Ptv_Settings::get('translation_enabled') || ! $translator || ! $translator::is_available()) {
+			if (Ptv_Settings::get('translation_enabled') && $translator && ! $translator::is_available()) {
 				self::log($state, 'Translate: skipped, Polylang Pro machine translation is not enabled.');
 			}
 			return true;
 		}
-		$languages = array_values(array_diff(Ptv_Translator::target_languages(), array('fi')));
+		$languages = array_values(array_diff($translator::target_languages(), array('fi')));
 		if (! $languages) {
 			return true;
 		}
@@ -681,7 +776,7 @@ final class Ptv_Sync
 					self::log($state, 'Translate labels (' . $lang . '): ' . $label_result->get_error_message());
 				}
 			}
-			$state['translate_queue'] = self::translate_queue($state);
+			$state['translate_queue'] = self::translate_queue($state, $translator);
 			self::log($state, sprintf('Translate: %d entities queued for %s.', count($state['translate_queue']), implode(', ', $languages)));
 			if (! $state['translate_queue']) {
 				return true;
@@ -717,10 +812,10 @@ final class Ptv_Sync
 	/**
 	 * @return array[] [post_type, post_id] pairs: services first, then their channels and GDs.
 	 */
-	private static function translate_queue(array $state): array
+	private static function translate_queue(array $state, Ptv_Translator $translator): array
 	{
 		$scope       = (string) Ptv_Settings::get('translation_scope');
-		$service_ids = $scope === 'all' ? array_keys($state['service_ids']) : Ptv_Translator::services_used_in_blocks();
+		$service_ids = $scope === 'all' ? array_keys($state['service_ids']) : $translator::services_used_in_blocks();
 		$queue       = array();
 		$seen        = array();
 		foreach ($service_ids as $service_id) {

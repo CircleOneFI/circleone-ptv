@@ -1,0 +1,150 @@
+<?php
+/**
+ * Fakes for the Ptv_Sync seam: an API client that serves canned responses
+ * and a translator that charges a fixed number of characters per entity.
+ */
+
+declare(strict_types=1);
+
+final class Fake_Api_Client extends Ptv_Api_Client
+{
+	/** @var array<string, array|WP_Error|callable> path (without query) => response */
+	public array $responses = array();
+	/** @var array<int, array{path:string, query:array}> */
+	public array $calls = array();
+	private int $count = 0;
+
+	public function __construct(array $responses = array())
+	{
+		$this->responses = $responses;
+	}
+
+	public function request_count(): int
+	{
+		return $this->count;
+	}
+
+	public function get(string $path, array $query = array())
+	{
+		$this->count++;
+		$this->calls[] = array('path' => $path, 'query' => $query);
+		$response = $this->responses[$path] ?? null;
+		if (is_callable($response)) {
+			$response = $response($query, $this);
+		}
+		if ($response === null) {
+			// Unknown path: an empty page keeps the state machine moving.
+			return array('page' => 1, 'pageSize' => 100, 'totalItems' => 0, 'totalPages' => 1, 'items' => array());
+		}
+		return $response;
+	}
+
+	public function search_services(array $query, int $page) { return $this->get('service/search', $query + array('page' => $page)); }
+	public function search_channels(array $query, int $page) { return $this->get('service-channel/search', $query + array('page' => $page)); }
+	public function search_connections(array $ids, int $page) { return $this->get('connection/search', array('serviceContentIds' => $ids, 'page' => $page)); }
+	public function get_service(string $id) { return $this->get('service/' . $id); }
+	public function get_channel(string $id) { return $this->get('service-channel/' . $id); }
+	public function get_general_description(string $id) { return $this->get('general-description/' . $id); }
+	public function get_organization(string $id) { return $this->get('organization/' . $id); }
+	public function ping() { return true; }
+}
+
+/** One page of items in the API's paginated shape. */
+function page(array $items): array
+{
+	return array('page' => 1, 'pageSize' => 100, 'totalItems' => count($items), 'totalPages' => 1, 'items' => $items);
+}
+
+function service(string $id, string $name = 'Palvelu', array $extra = array()): array
+{
+	return array('contentId' => $id, 'organizationContentId' => 'org-1', 'generalDescriptionContentId' => null, 'serviceType' => 'Service', 'publishedAt' => '2026-01-01T00:00:00Z', 'languageVersions' => array('fi' => array('name' => $name))) + $extra;
+}
+
+function channel(string $id, string $name = 'Kanava'): array
+{
+	return array('contentId' => $id, 'organizationContentId' => 'org-1', 'serviceChannelType' => 'ServiceLocation', 'publishedAt' => '2026-01-01T00:00:00Z', 'languageVersions' => array('fi' => array('name' => $name)));
+}
+
+function connection(string $service_id, string $channel_id): array
+{
+	return array('serviceContentId' => $service_id, 'serviceChannelContentId' => $channel_id, 'languageVersions' => array(), 'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null), 'contactAddresses' => array(), 'chargeType' => null);
+}
+
+/**
+ * Translator fake: each entity costs $cost characters and $requests_per_entity
+ * API requests. Honours the budget it was constructed with, like the real one.
+ */
+final class Fake_Translator extends Ptv_Translator
+{
+	public static int $cost = 400;
+	public static int $requests_per_entity = 1;
+	public static bool $available = true;
+	/** @var int[] Budgets the sync constructed translators with, in order. */
+	public static array $constructed_budgets = array();
+	/** @var array<int, array{type:string, post_id:int}> */
+	public static array $translated = array();
+
+	private int $used = 0;
+	private int $taken = 0;
+	private int $reqs = 0;
+	private ?int $budget_given;
+
+	public static function reset(): void
+	{
+		self::$cost = 400;
+		self::$requests_per_entity = 1;
+		self::$available = true;
+		self::$constructed_budgets = array();
+		self::$translated = array();
+	}
+
+	public function __construct(?int $budget = null)
+	{
+		$this->budget_given = $budget;
+		self::$constructed_budgets[] = $budget ?? -1;
+	}
+
+	public static function is_available(): bool { return self::$available; }
+	public static function target_languages(): array { return array('fi', 'uk'); }
+	public static function services_used_in_blocks(): array { return array(); }
+	public function chars_used(): int { return $this->used; }
+	public function take_chars(): int { $c = $this->used - $this->taken; $this->taken = $this->used; return $c; }
+	public function requests(): int { return $this->reqs; }
+	public function ensure_labels(string $lang) { return true; }
+
+	public function translate_entity(string $post_type, int $post_id, ?array $languages = null)
+	{
+		$budget = $this->budget_given ?? (int) Ptv_Settings::get('translation_char_budget');
+		if ($budget > 0 && $this->used + self::$cost > $budget) {
+			return new WP_Error('ptv_mt_budget', 'Translation budget exhausted.');
+		}
+		$this->used += self::$cost;
+		$this->reqs += self::$requests_per_entity;
+		self::$translated[] = array('type' => $post_type, 'post_id' => $post_id);
+		return array('translated' => 1, 'skipped' => 0, 'chars' => self::$cost);
+	}
+}
+
+/** Configure settings, store and fakes for a sync test. Returns the fake client. */
+function sync_setup(array $responses, array $settings = array()): Fake_Api_Client
+{
+	Ptv_Store::reset();
+	Fake_Translator::reset();
+	$GLOBALS['ptv_test_options'] = array();
+	$GLOBALS['ptv_test_cron']    = array();
+	$GLOBALS['ptv_test_mail']    = array();
+	$GLOBALS['ptv_test_actions'] = array();
+	Ptv_Settings::update(array_merge(array(
+		'api_key'                 => 'test-key',
+		'environment'             => 'trn',
+		'organization_ids'        => array('org-1'),
+		'translation_enabled'     => true,
+		'translation_scope'       => 'all',
+		'translation_char_budget' => 0,
+	), $settings));
+	$client = new Fake_Api_Client($responses);
+	Ptv_Sync::$retry_delay        = 0;
+	Ptv_Sync::$client_factory     = static fn() => $client;
+	Ptv_Sync::$translator_factory = static fn(?int $budget) => new Fake_Translator($budget);
+	return $client;
+}

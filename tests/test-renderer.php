@@ -3,9 +3,7 @@ declare(strict_types=1);
 
 function ptv_fixture(): array
 {
-	$GLOBALS['ptv_test_store'] = array();
-	$GLOBALS['ptv_test_connections'] = array();
-	$GLOBALS['ptv_test_mt'] = array();
+	Ptv_Store::reset();
 	$GLOBALS['ptv_test_locale'] = 'fi';
 	$GLOBALS['ptv_test_options']['ptv_postal_codes'] = array('28100' => array('fi' => 'PORI', 'sv' => 'BJÖRNEBORG'));
 

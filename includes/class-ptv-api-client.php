@@ -10,7 +10,7 @@ if (! defined('ABSPATH')) {
 	exit;
 }
 
-final class Ptv_Api_Client
+class Ptv_Api_Client
 {
 	public const PAGE_SIZE = 100;
 

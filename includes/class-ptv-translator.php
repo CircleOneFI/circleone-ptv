@@ -27,7 +27,7 @@ if (! defined('ABSPATH')) {
 	exit;
 }
 
-final class Ptv_Translator
+class Ptv_Translator
 {
 	public const CONNECTION = 'connection';
 

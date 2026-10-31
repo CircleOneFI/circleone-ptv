@@ -32,7 +32,7 @@ final class Ptv_Cli
 			Ptv_Sync::cancel();
 		}
 		$mode = ! empty($assoc_args['incremental']) ? 'incremental' : 'full';
-		if (! Ptv_Sync::start($mode)) {
+		if (! Ptv_Sync::start($mode, false)) {
 			WP_CLI::error('A sync is already running. Use --force to restart.');
 		}
 		$last_step = '';

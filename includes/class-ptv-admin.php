@@ -165,7 +165,7 @@ final class Ptv_Admin
 			exit;
 		}
 		$mode = isset($_GET['mode']) && $_GET['mode'] === 'incremental' ? 'incremental' : 'full';
-		Ptv_Sync::start($mode);
+		Ptv_Sync::start($mode, false);
 		// Do as much as possible inside this request, then hand over to cron.
 		if (function_exists('set_time_limit')) {
 			@set_time_limit(120); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged

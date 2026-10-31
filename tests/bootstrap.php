@@ -8,6 +8,7 @@ declare(strict_types=1);
 define('ABSPATH', '/');
 define('HOUR_IN_SECONDS', 3600);
 define('DAY_IN_SECONDS', 86400);
+define('MINUTE_IN_SECONDS', 60);
 
 $GLOBALS['ptv_test_options'] = array();
 $GLOBALS['ptv_test_locale']  = 'fi';
@@ -38,6 +39,28 @@ function apply_filters($hook, $value, ...$args) { return $GLOBALS['ptv_test_filt
 $GLOBALS['ptv_test_filters'] = array();
 $GLOBALS['ptv_test_mt'] = array(); // post_type => content_id => mt
 
+/* ---- cron, mail and misc stubs ---- */
+$GLOBALS['ptv_test_cron'] = array(); // hook => timestamp
+$GLOBALS['ptv_test_mail'] = array();
+$GLOBALS['ptv_test_actions'] = array();
+function wp_next_scheduled($hook) { return $GLOBALS['ptv_test_cron'][$hook] ?? false; }
+function wp_schedule_single_event($ts, $hook) { $GLOBALS['ptv_test_cron'][$hook] = $ts; return true; }
+function wp_schedule_event($ts, $recurrence, $hook) { $GLOBALS['ptv_test_cron'][$hook] = $ts; return true; }
+function wp_clear_scheduled_hook($hook) { unset($GLOBALS['ptv_test_cron'][$hook]); return 0; }
+function add_action($hook, $cb) {}
+function do_action($hook, ...$args) { $GLOBALS['ptv_test_actions'][] = $hook; }
+function wp_mail($to, $subject, $body) { $GLOBALS['ptv_test_mail'][] = compact('to', 'subject', 'body'); return true; }
+function delete_option($key) { unset($GLOBALS['ptv_test_options'][$key]); return true; }
+function add_option($key, $value, $deprecated = '', $autoload = null) { if (array_key_exists($key, $GLOBALS['ptv_test_options'])) { return false; } $GLOBALS['ptv_test_options'][$key] = $value; return true; }
+function delete_transient($key) { unset($GLOBALS['ptv_test_options']['_t_' . $key]); return true; }
+function wp_generate_password($len = 12, $special = true) { return substr(md5((string) mt_rand()), 0, $len); }
+function get_bloginfo($show = '') { return 'Testisivusto'; }
+function wp_specialchars_decode($text, $quote = 0) { return html_entity_decode((string) $text, ENT_QUOTES); }
+function admin_url($path = '') { return 'http://example.test/wp-admin/' . $path; }
+function wp_mkdir_p($dir) { return is_dir($dir) || mkdir($dir, 0777, true); }
+function get_post_meta($post_id, $key = '', $single = false) { return $GLOBALS['ptv_test_meta'][$post_id][$key] ?? ''; }
+$GLOBALS['ptv_test_meta'] = array();
+
 class WP_Error
 {
 	public function __construct(private string $code = '', private string $message = '', private $data = null) {}
@@ -55,62 +78,106 @@ require_once __DIR__ . '/../includes/class-ptv-api-client.php';
 
 /**
  * Test double for Ptv_Store: in-memory, same static API as the real class.
+ * Posts are keyed by a numeric id; content ids map to post ids.
  */
 final class Ptv_Store
 {
 	public const CPT_SERVICE = 'ptv_service';
 	public const CPT_CHANNEL = 'ptv_channel';
 	public const CPT_GD      = 'ptv_gd';
+	public const META_CONTENT_ID = '_ptv_content_id';
 
-	public static function put(string $type, array $data): void
+	/** @var array<int, array{type:string, id:string, data:array, run:string, mt:array, connections:array}> */
+	public static array $posts = array();
+	private static int $next = 100;
+
+	public static function reset(): void
 	{
-		$GLOBALS['ptv_test_store'][$type][$data['contentId']] = $data;
+		self::$posts = array();
+		self::$next  = 100;
+		$GLOBALS['ptv_test_meta'] = array();
 	}
-	public static function find_post_id(string $type, string $id): int
+
+	/* --- helpers used by tests --- */
+	public static function put(string $type, array $data, string $run = 'seed'): int
 	{
-		return isset($GLOBALS['ptv_test_store'][$type][$id]) ? crc32($type . $id) : 0;
-	}
-	public static function get_data(int $post_id): ?array
-	{
-		foreach ($GLOBALS['ptv_test_store'] as $type => $items) {
-			foreach ($items as $id => $data) {
-				if (crc32($type . $id) === $post_id) {
-					return $data;
-				}
-			}
-		}
-		return null;
-	}
-	public static function get_by_content_id(string $type, string $id): ?array
-	{
-		return $GLOBALS['ptv_test_store'][$type][$id] ?? null;
+		return self::upsert($type, $data, $run);
 	}
 	public static function put_mt(string $type, string $id, array $mt): void
 	{
-		$GLOBALS['ptv_test_mt'][$type][$id] = $mt;
-	}
-	public static function get_entity(string $type, string $id): ?array
-	{
-		$data = self::get_by_content_id($type, $id);
-		return $data ? array('post_id' => self::find_post_id($type, $id), 'data' => $data, 'mt' => $GLOBALS['ptv_test_mt'][$type][$id] ?? array()) : null;
+		self::set_mt(self::find_post_id($type, $id), $mt);
 	}
 	public static function set_connections_for(string $service_id, array $connections): void
 	{
-		$GLOBALS['ptv_test_connections'][$service_id] = $connections;
+		self::set_connections(self::find_post_id(self::CPT_SERVICE, $service_id), $connections);
 	}
-	public static function get_connections(int $post_id): array
+	public static function get_by_content_id(string $type, string $id): ?array
 	{
-		foreach ($GLOBALS['ptv_test_store'][self::CPT_SERVICE] ?? array() as $id => $data) {
-			if (crc32(self::CPT_SERVICE . $id) === $post_id) {
-				return $GLOBALS['ptv_test_connections'][$id] ?? array();
-			}
-		}
-		return array();
+		$pid = self::find_post_id($type, $id);
+		return $pid ? self::$posts[$pid]['data'] : null;
 	}
+	public static function content_ids(string $type): array
+	{
+		$ids = array();
+		foreach (self::$posts as $p) { if ($p['type'] === $type) { $ids[] = $p['id']; } }
+		sort($ids);
+		return $ids;
+	}
+
+	/* --- real API --- */
+	public static function find_post_id(string $type, string $id): int
+	{
+		foreach (self::$posts as $pid => $p) { if ($p['type'] === $type && $p['id'] === $id) { return $pid; } }
+		return 0;
+	}
+	public static function upsert(string $type, array $data, string $run): int
+	{
+		$id = (string) ($data['contentId'] ?? '');
+		if ($id === '') { return 0; }
+		$pid = self::find_post_id($type, $id) ?: self::$next++;
+		self::$posts[$pid] = array('type' => $type, 'id' => $id, 'data' => $data, 'run' => $run, 'mt' => self::$posts[$pid]['mt'] ?? array(), 'connections' => self::$posts[$pid]['connections'] ?? array());
+		$GLOBALS['ptv_test_meta'][$pid][self::META_CONTENT_ID] = $id;
+		return $pid;
+	}
+	public static function touch(int $pid, string $run): void { if (isset(self::$posts[$pid])) { self::$posts[$pid]['run'] = $run; } }
+	public static function get_data(int $pid): ?array { return self::$posts[$pid]['data'] ?? null; }
+	public static function get_mt(int $pid): array { return self::$posts[$pid]['mt'] ?? array(); }
+	public static function set_mt(int $pid, array $mt): void { if (isset(self::$posts[$pid])) { self::$posts[$pid]['mt'] = $mt; } }
+	public static function set_connections(int $pid, array $c): void { if (isset(self::$posts[$pid])) { self::$posts[$pid]['connections'] = array_values($c); } }
+	public static function get_connections(int $pid): array { return self::$posts[$pid]['connections'] ?? array(); }
+	public static function get_entity(string $type, string $id): ?array
+	{
+		$pid = self::find_post_id($type, $id);
+		return $pid ? array('post_id' => $pid, 'data' => self::$posts[$pid]['data'], 'mt' => self::$posts[$pid]['mt']) : null;
+	}
+	public static function all_ids(string $type): array
+	{
+		$ids = array();
+		foreach (self::$posts as $pid => $p) { if ($p['type'] === $type) { $ids[] = $pid; } }
+		return $ids;
+	}
+	public static function delete_by_content_id(string $type, string $id): bool
+	{
+		$pid = self::find_post_id($type, $id);
+		if (! $pid) { return false; }
+		unset(self::$posts[$pid]);
+		return true;
+	}
+	public static function delete_stale(string $type, string $run): int
+	{
+		$n = 0;
+		foreach (self::$posts as $pid => $p) { if ($p['type'] === $type && $p['run'] !== $run) { unset(self::$posts[$pid]); $n++; } }
+		return $n;
+	}
+	public static function count(string $type): int { return count(self::all_ids($type)); }
+	public static function delete_all(): void { self::reset(); }
 }
 
 require_once __DIR__ . '/../includes/class-ptv-translator.php';
 require_once __DIR__ . '/../includes/class-ptv-renderer.php';
+require_once __DIR__ . '/../includes/class-ptv-logger.php';
+require_once __DIR__ . '/../includes/class-ptv-sync.php';
+require_once __DIR__ . '/fakes.php';
 
 /* ------------------------------------------------------------ tiny runner */
 
