@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Dependencies
+node_modules/
+vendor/
+
+# Build output
+build/
+*.zip
+
+# Logs
+*.log
+
+# Local config
+.env
+.wp-env.override.json

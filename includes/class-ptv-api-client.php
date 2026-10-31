@@ -1,0 +1,146 @@
+<?php
+
+/**
+ * Thin HTTP client for the PTV OUT API v12.
+ *
+ * @package WpPtvBlocks
+ */
+
+if (! defined('ABSPATH')) {
+	exit;
+}
+
+final class Ptv_Api_Client
+{
+	public const PAGE_SIZE = 100;
+
+	/** Max number of ids passed in one comma separated filter. */
+	public const ID_CHUNK = 25;
+
+	private string $base_url;
+	private string $api_key;
+	private int $timeout;
+	private int $request_count = 0;
+
+	public function __construct(?string $base_url = null, ?string $api_key = null, int $timeout = 30)
+	{
+		$this->base_url = rtrim($base_url ?? Ptv_Settings::base_url(), '/');
+		$this->api_key  = $api_key ?? Ptv_Settings::api_key();
+		$this->timeout  = $timeout;
+	}
+
+	public function request_count(): int
+	{
+		return $this->request_count;
+	}
+
+	/**
+	 * GET a v12 endpoint. Array query values are joined with commas.
+	 *
+	 * @return array|WP_Error Decoded JSON body.
+	 */
+	public function get(string $path, array $query = array())
+	{
+		if ($this->api_key === '') {
+			return new WP_Error('ptv_no_api_key', 'PTV API key is not configured.');
+		}
+
+		$flat = array();
+		foreach ($query as $key => $value) {
+			if ($value === null || $value === '' || $value === array()) {
+				continue;
+			}
+			$flat[$key] = is_array($value) ? implode(',', $value) : (string) $value;
+		}
+
+		$url = $this->base_url . '/api/v12/' . ltrim($path, '/');
+		if ($flat) {
+			$url = add_query_arg(array_map('rawurlencode', $flat), $url);
+		}
+
+		$this->request_count++;
+		$response = wp_remote_get(
+			$url,
+			array(
+				'timeout' => $this->timeout,
+				'headers' => array(
+					'x-api-key' => $this->api_key,
+					'Accept'    => 'application/json',
+				),
+			)
+		);
+
+		if (is_wp_error($response)) {
+			return $response;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code($response);
+		$body = (string) wp_remote_retrieve_body($response);
+		$data = json_decode($body, true);
+
+		if ($code === 404) {
+			return new WP_Error('ptv_not_found', 'Not found: ' . $path, array('status' => 404));
+		}
+		if ($code < 200 || $code >= 300) {
+			$detail = is_array($data) ? ($data['detail'] ?? $data['title'] ?? '') : '';
+			return new WP_Error(
+				'ptv_http_' . $code,
+				sprintf('PTV API %d for %s: %s', $code, $path, $detail ?: substr($body, 0, 200)),
+				array('status' => $code)
+			);
+		}
+		if (! is_array($data)) {
+			return new WP_Error('ptv_bad_json', 'PTV API returned invalid JSON for ' . $path);
+		}
+		return $data;
+	}
+
+	/** @return array|WP_Error */
+	public function search_services(array $query, int $page)
+	{
+		return $this->get('service/search', array_merge($query, array('page' => $page, 'pageSize' => self::PAGE_SIZE)));
+	}
+
+	/** @return array|WP_Error */
+	public function search_channels(array $query, int $page)
+	{
+		return $this->get('service-channel/search', array_merge($query, array('page' => $page, 'pageSize' => self::PAGE_SIZE)));
+	}
+
+	/** @return array|WP_Error */
+	public function search_connections(array $service_ids, int $page)
+	{
+		return $this->get('connection/search', array('serviceContentIds' => $service_ids, 'page' => $page, 'pageSize' => self::PAGE_SIZE));
+	}
+
+	/** @return array|WP_Error */
+	public function get_service(string $id)
+	{
+		return $this->get('service/' . $id);
+	}
+
+	/** @return array|WP_Error */
+	public function get_channel(string $id)
+	{
+		return $this->get('service-channel/' . $id);
+	}
+
+	/** @return array|WP_Error */
+	public function get_general_description(string $id)
+	{
+		return $this->get('general-description/' . $id);
+	}
+
+	/** @return array|WP_Error */
+	public function get_organization(string $id)
+	{
+		return $this->get('organization/' . $id);
+	}
+
+	/** Quick connectivity and key check. @return true|WP_Error */
+	public function ping()
+	{
+		$result = $this->get('municipality-codes', array('page' => 1, 'pageSize' => 1));
+		return is_wp_error($result) ? $result : true;
+	}
+}

@@ -1,0 +1,300 @@
+<?php
+
+/**
+ * Admin settings page and sync controls.
+ *
+ * @package WpPtvBlocks
+ */
+
+if (! defined('ABSPATH')) {
+	exit;
+}
+
+final class Ptv_Admin
+{
+	public const MENU_SLUG = 'ptv-blocks';
+	public const PAGE_SLUG = 'ptv-blocks-settings';
+
+	public static function register_menu(): void
+	{
+		add_menu_page(
+			__('Palvelutietovaranto', 'wp-ptv-blocks'),
+			__('PTV', 'wp-ptv-blocks'),
+			'manage_options',
+			self::MENU_SLUG,
+			array(self::class, 'render_page'),
+			'dashicons-building',
+			58
+		);
+		add_submenu_page(
+			self::MENU_SLUG,
+			__('PTV-asetukset', 'wp-ptv-blocks'),
+			__('Asetukset ja synkronointi', 'wp-ptv-blocks'),
+			'manage_options',
+			self::MENU_SLUG,
+			array(self::class, 'render_page')
+		);
+	}
+
+	public static function register_settings(): void
+	{
+		register_setting(
+			'ptv_settings_group',
+			Ptv_Settings::OPTION,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array(self::class, 'sanitize'),
+				'default'           => Ptv_Settings::defaults(),
+			)
+		);
+	}
+
+	public static function sanitize($input): array
+	{
+		$current = Ptv_Settings::all();
+		$input   = is_array($input) ? $input : array();
+
+		$api_key = isset($input['api_key']) ? trim((string) $input['api_key']) : '';
+		// Empty submission keeps the stored key so it is never shown in the form.
+		$current['api_key'] = $api_key !== '' ? $api_key : $current['api_key'];
+		if (! empty($input['clear_api_key'])) {
+			$current['api_key'] = '';
+		}
+
+		$env                    = (string) ($input['environment'] ?? 'trn');
+		$current['environment'] = isset(Ptv_Settings::ENVIRONMENTS[$env]) ? $env : 'trn';
+
+		$ids = preg_split('/[\s,;]+/', (string) ($input['organization_ids'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: array();
+		$ids = array_values(array_unique(array_filter(array_map('strtolower', array_map('trim', $ids)), array('Ptv_Settings', 'is_uuid'))));
+		$current['organization_ids'] = $ids;
+
+		$collection = strtolower(trim((string) ($input['service_collection_id'] ?? '')));
+		$current['service_collection_id'] = Ptv_Settings::is_uuid($collection) ? $collection : '';
+
+		$lang                        = (string) ($input['default_language'] ?? 'fi');
+		$current['default_language'] = in_array($lang, Ptv_Settings::LANGUAGES, true) ? $lang : 'fi';
+
+		$current['sync_enabled'] = ! empty($input['sync_enabled']);
+
+		return $current;
+	}
+
+	public static function maybe_show_notices(): void
+	{
+		if (! current_user_can('manage_options')) {
+			return;
+		}
+		$screen = get_current_screen();
+		$on_own_page = $screen && str_contains((string) $screen->id, self::MENU_SLUG);
+		if (! Ptv_Settings::is_configured() && ! $on_own_page) {
+			printf(
+				'<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
+				esc_html__('PTV Blocks: rajapinnan API-avain tai organisaatio puuttuu.', 'wp-ptv-blocks'),
+				esc_url(admin_url('admin.php?page=' . self::MENU_SLUG)),
+				esc_html__('Avaa asetukset', 'wp-ptv-blocks')
+			);
+		}
+		if ($on_own_page && isset($_GET['ptv_msg'])) {
+			$messages = array(
+				'started'   => array('success', __('Synkronointi käynnistetty. Se jatkuu taustalla, jos se ei ehtinyt valmistua.', 'wp-ptv-blocks')),
+				'running'   => array('warning', __('Synkronointi on jo käynnissä.', 'wp-ptv-blocks')),
+				'cancelled' => array('info', __('Synkronointi peruttu.', 'wp-ptv-blocks')),
+				'notconf'   => array('error', __('Täytä ensin API-avain ja vähintään yksi organisaatio tai palvelukokonaisuus.', 'wp-ptv-blocks')),
+			);
+			$key = sanitize_key((string) $_GET['ptv_msg']);
+			if (isset($messages[$key])) {
+				printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($messages[$key][0]), esc_html($messages[$key][1]));
+			}
+		}
+	}
+
+	public static function handle_sync_now(): void
+	{
+		if (! current_user_can('manage_options')) {
+			wp_die(esc_html__('Ei oikeuksia.', 'wp-ptv-blocks'));
+		}
+		check_admin_referer('ptv_sync_now');
+
+		$redirect = admin_url('admin.php?page=' . self::MENU_SLUG);
+		if (! Ptv_Settings::is_configured()) {
+			wp_safe_redirect(add_query_arg('ptv_msg', 'notconf', $redirect));
+			exit;
+		}
+		if (Ptv_Sync::is_running()) {
+			wp_safe_redirect(add_query_arg('ptv_msg', 'running', $redirect));
+			exit;
+		}
+		Ptv_Sync::start();
+		// Do as much as possible inside this request, then hand over to cron.
+		if (function_exists('set_time_limit')) {
+			@set_time_limit(120); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+		Ptv_Sync::run_to_completion(20);
+		wp_safe_redirect(add_query_arg('ptv_msg', 'started', $redirect));
+		exit;
+	}
+
+	public static function handle_cancel_sync(): void
+	{
+		if (! current_user_can('manage_options')) {
+			wp_die(esc_html__('Ei oikeuksia.', 'wp-ptv-blocks'));
+		}
+		check_admin_referer('ptv_cancel_sync');
+		Ptv_Sync::cancel();
+		wp_safe_redirect(add_query_arg('ptv_msg', 'cancelled', admin_url('admin.php?page=' . self::MENU_SLUG)));
+		exit;
+	}
+
+	public static function render_page(): void
+	{
+		if (! current_user_can('manage_options')) {
+			return;
+		}
+		$settings = Ptv_Settings::all();
+		$state    = Ptv_Sync::state();
+		$last     = get_option('ptv_last_sync', array());
+		$next     = wp_next_scheduled(Ptv_Sync::CRON_SCHEDULED);
+		$key_set  = Ptv_Settings::api_key() !== '';
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e('Palvelutietovaranto (PTV v12)', 'wp-ptv-blocks'); ?></h1>
+
+			<h2 class="title"><?php esc_html_e('Synkronointi', 'wp-ptv-blocks'); ?></h2>
+			<table class="widefat striped" style="max-width:900px">
+				<tbody>
+					<tr>
+						<th scope="row"><?php esc_html_e('Tila', 'wp-ptv-blocks'); ?></th>
+						<td>
+							<?php
+							$status = (string) ($state['status'] ?? 'idle');
+							echo esc_html($status);
+							if ($status === 'running') {
+								printf(' (%s, %s)', esc_html((string) ($state['step'] ?? '')), esc_html(sprintf(__('%d pyyntöä', 'wp-ptv-blocks'), (int) ($state['requests'] ?? 0))));
+							}
+							?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e('Viimeisin onnistunut synkronointi', 'wp-ptv-blocks'); ?></th>
+						<td>
+							<?php
+							if (! empty($last['finished_at'])) {
+								echo esc_html(wp_date('j.n.Y H:i', (int) $last['finished_at']));
+								$c = $last['counts'] ?? array();
+								printf(
+									' &middot; %s',
+									esc_html(sprintf(
+										__('%1$d palvelua, %2$d liitosta, %3$d kanavaa, %4$d pohjakuvausta', 'wp-ptv-blocks'),
+										(int) ($c['services'] ?? 0),
+										(int) ($c['connections'] ?? 0),
+										(int) ($c['channels'] ?? 0),
+										(int) ($c['gds'] ?? 0)
+									))
+								);
+							} else {
+								esc_html_e('Ei vielä', 'wp-ptv-blocks');
+							}
+							?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e('Paikallinen sisältö', 'wp-ptv-blocks'); ?></th>
+						<td>
+							<?php
+							printf(
+								esc_html__('%1$d palvelua, %2$d asiointikanavaa, %3$d pohjakuvausta', 'wp-ptv-blocks'),
+								(int) Ptv_Store::count(Ptv_Store::CPT_SERVICE),
+								(int) Ptv_Store::count(Ptv_Store::CPT_CHANNEL),
+								(int) Ptv_Store::count(Ptv_Store::CPT_GD)
+							);
+							?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e('Seuraava ajastettu synkronointi', 'wp-ptv-blocks'); ?></th>
+						<td><?php echo $next ? esc_html(wp_date('j.n.Y H:i', (int) $next)) : esc_html__('Ei ajastettu', 'wp-ptv-blocks'); ?> (<?php esc_html_e('kaksi kertaa vuorokaudessa', 'wp-ptv-blocks'); ?>)</td>
+					</tr>
+				</tbody>
+			</table>
+			<p>
+				<?php if (Ptv_Sync::is_running()) : ?>
+					<a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=ptv_cancel_sync'), 'ptv_cancel_sync')); ?>"><?php esc_html_e('Peru synkronointi', 'wp-ptv-blocks'); ?></a>
+				<?php else : ?>
+					<a class="button button-primary" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=ptv_sync_now'), 'ptv_sync_now')); ?>"><?php esc_html_e('Synkronoi nyt', 'wp-ptv-blocks'); ?></a>
+				<?php endif; ?>
+				<span class="description"><?php esc_html_e('WP-CLI: wp ptv sync', 'wp-ptv-blocks'); ?></span>
+			</p>
+			<?php if (! empty($state['log'])) : ?>
+				<details <?php echo in_array($state['status'] ?? '', array('running', 'error'), true) ? 'open' : ''; ?>>
+					<summary><?php esc_html_e('Synkronointiloki', 'wp-ptv-blocks'); ?></summary>
+					<pre style="max-height:300px;overflow:auto;background:#fff;border:1px solid #c3c4c7;padding:8px;font-size:12px"><?php echo esc_html(implode("\n", array_slice((array) $state['log'], -60))); ?></pre>
+				</details>
+			<?php endif; ?>
+
+			<hr>
+			<h2 class="title"><?php esc_html_e('Asetukset', 'wp-ptv-blocks'); ?></h2>
+			<form method="post" action="options.php">
+				<?php settings_fields('ptv_settings_group'); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="ptv_environment"><?php esc_html_e('Ympäristö', 'wp-ptv-blocks'); ?></label></th>
+						<td>
+							<select id="ptv_environment" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[environment]" <?php disabled(defined('PTV_API_BASE_URL')); ?>>
+								<option value="trn" <?php selected($settings['environment'], 'trn'); ?>><?php esc_html_e('Asiakastestiympäristö (trn)', 'wp-ptv-blocks'); ?></option>
+								<option value="prod" <?php selected($settings['environment'], 'prod'); ?>><?php esc_html_e('Tuotanto', 'wp-ptv-blocks'); ?></option>
+							</select>
+							<p class="description"><?php echo esc_html(Ptv_Settings::base_url()); ?><?php echo defined('PTV_API_BASE_URL') ? ' (PTV_API_BASE_URL)' : ''; ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ptv_api_key"><?php esc_html_e('API-avain', 'wp-ptv-blocks'); ?></label></th>
+						<td>
+							<?php if (Ptv_Settings::api_key_from_constant()) : ?>
+								<p class="description"><?php esc_html_e('Avain on määritelty wp-config.php:ssä vakiolla PTV_API_KEY.', 'wp-ptv-blocks'); ?></p>
+							<?php else : ?>
+								<input type="password" id="ptv_api_key" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[api_key]" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo $key_set ? esc_attr__('(tallennettu, jätä tyhjäksi säilyttääksesi)', 'wp-ptv-blocks') : ''; ?>">
+								<?php if ($key_set) : ?>
+									<label><input type="checkbox" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[clear_api_key]" value="1"> <?php esc_html_e('Poista tallennettu avain', 'wp-ptv-blocks'); ?></label>
+								<?php endif; ?>
+								<p class="description"><?php esc_html_e('Avain tilataan PTV:n itsepalvelusta (palvelutietovaranto.suomi.fi/self-service tai .trn.). Avain on ympäristökohtainen ja voimassa vuoden. Voit myös määritellä sen wp-config.php:ssä: define(\'PTV_API_KEY\', \'...\');', 'wp-ptv-blocks'); ?></p>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ptv_organization_ids"><?php esc_html_e('Organisaatioiden content id:t', 'wp-ptv-blocks'); ?></label></th>
+						<td>
+							<textarea id="ptv_organization_ids" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[organization_ids]" rows="3" class="large-text code"><?php echo esc_textarea(implode("\n", $settings['organization_ids'])); ?></textarea>
+							<p class="description"><?php esc_html_e('Yksi UUID per rivi. Kaikki näiden organisaatioiden julkaistut palvelut ja niihin liitetyt asiointikanavat synkronoidaan.', 'wp-ptv-blocks'); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ptv_service_collection_id"><?php esc_html_e('Palvelukokonaisuuden content id', 'wp-ptv-blocks'); ?></label></th>
+						<td>
+							<input type="text" id="ptv_service_collection_id" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[service_collection_id]" value="<?php echo esc_attr($settings['service_collection_id']); ?>" class="regular-text code">
+							<p class="description"><?php esc_html_e('Valinnainen. Synkronoi lisäksi tämän palvelukokonaisuuden palvelut (voivat olla eri organisaatioiden).', 'wp-ptv-blocks'); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ptv_default_language"><?php esc_html_e('Oletuskieli', 'wp-ptv-blocks'); ?></label></th>
+						<td>
+							<select id="ptv_default_language" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[default_language]">
+								<?php foreach (Ptv_Settings::LANGUAGES as $lang) : ?>
+									<option value="<?php echo esc_attr($lang); ?>" <?php selected($settings['default_language'], $lang); ?>><?php echo esc_html($lang); ?></option>
+								<?php endforeach; ?>
+							</select>
+							<p class="description"><?php esc_html_e('Käytetään, kun sivuston kieli ei ole fi, sv tai en. Lohko valitsee kielen sivun lokaalin mukaan (Polylang/WPML-yhteensopiva).', 'wp-ptv-blocks'); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e('Ajastettu synkronointi', 'wp-ptv-blocks'); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr(Ptv_Settings::OPTION); ?>[sync_enabled]" value="1" <?php checked(! empty($settings['sync_enabled'])); ?>> <?php esc_html_e('Synkronoi automaattisesti kaksi kertaa vuorokaudessa (WP-Cron)', 'wp-ptv-blocks'); ?></label>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button(__('Tallenna asetukset', 'wp-ptv-blocks')); ?>
+			</form>
+		</div>
+		<?php
+	}
+}

@@ -1,0 +1,43 @@
+{
+	"name": "wp-ptv-blocks",
+	"version": "0.1.0",
+	"description": "WordPress plugin: syncs Suomi.fi Palvelutietovaranto (PTV v12) services locally and provides a Gutenberg block for showing a service with its channels.",
+	"author": "Teemu Jonkkari / CircleOne",
+	"license": "GPL-2.0-or-later",
+	"private": true,
+	"keywords": [
+		"wordpress",
+		"gutenberg",
+		"blocks",
+		"ptv",
+		"palvelutietovaranto",
+		"suomi.fi"
+	],
+	"scripts": {
+		"build": "wp-scripts build --blocks-manifest",
+		"start": "NODE_ENV=development wp-scripts start --blocks-manifest",
+		"format": "wp-scripts format",
+		"lint:css": "wp-scripts lint-style",
+		"lint:js": "wp-scripts lint-js",
+		"packages-update": "wp-scripts packages-update",
+		"plugin-zip": "wp-scripts plugin-zip",
+		"test:php": "php tests/run.php",
+		"env:start": "wp-env start",
+		"env:stop": "wp-env stop",
+		"env:cli": "wp-env run cli wp"
+	},
+	"files": [
+		"wp-ptv-blocks.php",
+		"uninstall.php",
+		"includes",
+		"build",
+		"readme.txt"
+	],
+	"devDependencies": {
+		"@wordpress/env": "^10.0.0",
+		"@wordpress/scripts": "^30.0.0"
+	},
+	"dependencies": {
+		"@wordpress/icons": "^19.0.0"
+	}
+}

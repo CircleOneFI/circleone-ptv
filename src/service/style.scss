@@ -1,0 +1,91 @@
+/* Front-end styles for the PTV service block. Kept minimal so themes can override. */
+.wp-block-ptv-service {
+	.ptv-service__summary {
+		font-size: 1.1em;
+		font-weight: 500;
+	}
+
+	.ptv-service__section {
+		margin-block: 1.5em;
+	}
+
+	.ptv-service__heading,
+	.ptv-channels__type,
+	.ptv-channel__name {
+		margin-block: 1em 0.5em;
+	}
+
+	.ptv-label {
+		font-weight: 600;
+	}
+
+	.ptv-label::after {
+		content: ":";
+	}
+
+	.ptv-muted {
+		opacity: 0.75;
+		font-size: 0.9em;
+	}
+
+	.ptv-channels__group {
+		margin-block: 1em;
+	}
+
+	.ptv-channel {
+		border: 1px solid rgba(0, 0, 0, 0.12);
+		border-radius: 6px;
+		padding: 1em 1.25em;
+		margin-block: 1em;
+
+		> .ptv-channel__name {
+			margin-top: 0;
+		}
+	}
+
+	.ptv-contact {
+		margin-block: 0.25em;
+	}
+
+	.ptv-channel__action .ptv-button {
+		display: inline-block;
+		padding: 0.5em 1.25em;
+		border: 2px solid currentColor;
+		border-radius: 4px;
+		text-decoration: none;
+		font-weight: 600;
+	}
+
+	.ptv-hours {
+		margin-block: 0.75em;
+
+		.ptv-hours__lines {
+			list-style: none;
+			margin: 0.25em 0 0;
+			padding: 0;
+		}
+
+		.ptv-hours__row {
+			margin-block: 0.5em;
+		}
+
+		.ptv-hours__heading {
+			font-weight: 600;
+		}
+
+		.ptv-hours__row--exceptional .ptv-hours__heading {
+			color: #b00020;
+		}
+	}
+
+	.ptv-channel__forms ul,
+	.ptv-channel__attachments ul {
+		margin-top: 0.25em;
+	}
+
+	.ptv-service__notice {
+		padding: 1em;
+		border: 1px dashed rgba(0, 0, 0, 0.3);
+		border-radius: 6px;
+	}
+}

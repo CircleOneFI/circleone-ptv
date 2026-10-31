@@ -1,0 +1,20 @@
+# wp-ptv-blocks
+
+WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services into local hidden post types twice a day and provides the `ptv/service` Gutenberg block for showing one service with its channels. PHP in `includes/`, block source in `src/`, build output in `build/` (gitignored, `npm run build`).
+
+## Rules that come from PTV documentation
+
+- Only connected channels are shown; general description channel suggestions are never used.
+- General description (pohjakuvaus) text is shown first, the service's own text supplements it.
+- Connection (liitos) service hours and contacts override the channel's own when present.
+- Formatted text fields are Markdown without images or links. `Ptv_Markdown` renders them and escapes everything else.
+- Full sync only (no incremental): the API offers `publishedAtOrAfter` and `archived` endpoints, but a full run is small and avoids missing channel changes from other organizations.
+
+## Testing
+
+`php tests/run.php` runs dependency-free PHP tests against the formatter, markdown and renderer classes with WordPress functions stubbed in `tests/bootstrap.php`.
+
+## Conventions
+
+- No em dashes in text. No commit attribution lines.
+- Never commit without explicit approval.

@@ -1,0 +1,146 @@
+<?php
+declare(strict_types=1);
+
+function ptv_fixture(): array
+{
+	$GLOBALS['ptv_test_store'] = array();
+	$GLOBALS['ptv_test_connections'] = array();
+	$GLOBALS['ptv_test_options']['ptv_postal_codes'] = array('28100' => array('fi' => 'PORI', 'sv' => 'BJÖRNEBORG'));
+
+	$service = array(
+		'contentId' => '11111111-1111-1111-1111-111111111111',
+		'organizationContentId' => '99999999-9999-9999-9999-999999999999',
+		'generalDescriptionContentId' => '22222222-2222-2222-2222-222222222222',
+		'serviceType' => 'Service',
+		'chargeType' => null,
+		'languageVersions' => array(
+			'fi' => array('name' => 'Kirjaston asiakaspalvelu', 'summary' => 'Lainaa ja palauta.', 'description' => "Palvelun **oma** kuvaus.", 'userInstructions' => null, 'conditions' => null, 'legislationLinks' => array(), 'chargeTypeAdditionalInformation' => null),
+			'sv' => array('name' => 'Bibliotekets kundtjänst', 'summary' => 'Låna.', 'description' => 'Egen beskrivning.', 'userInstructions' => null, 'conditions' => null, 'legislationLinks' => array(), 'chargeTypeAdditionalInformation' => null),
+		),
+	);
+	$gd = array(
+		'contentId' => '22222222-2222-2222-2222-222222222222',
+		'chargeType' => 'Free',
+		'languageVersions' => array(
+			'fi' => array('name' => 'Kirjastopalvelut', 'description' => 'Pohjakuvauksen kuvaus.', 'userInstructions' => '- Tule kirjastoon', 'conditions' => null, 'backgroundDescription' => 'Kirjastolaki.', 'legislationLinks' => array(array('url' => 'https://finlex.fi/laki', 'name' => 'Kirjastolaki')), 'chargeTypeAdditionalInformation' => null),
+		),
+	);
+	$location = array(
+		'contentId' => '33333333-3333-3333-3333-333333333333',
+		'serviceChannelType' => 'ServiceLocation',
+		'languageVersions' => array('fi' => array(
+			'name' => 'Pääkirjasto', 'summary' => 'Keskustassa.', 'description' => null, 'alternativeName' => null, 'isAlternativeNamePrimary' => false,
+			'contactEmails' => array(array('email' => 'kirjasto@pori.fi')),
+			'contactPhoneNumbers' => array(array('type' => 'DomesticPhone', 'number' => '044 701 5800', 'chargeType' => 'Charged', 'chargeDescription' => null, 'additionalInformation' => null)),
+			'contactFaxNumbers' => array(), 'contactWebPages' => array(array('name' => 'Kirjaston sivut', 'url' => 'https://pori.fi/kirjasto')),
+		)),
+		'location' => array('streetAddresses' => array(array('streetName' => array('fi' => 'Gallen-Kallelankatu'), 'addressDetail' => '12', 'postalCode' => '28100', 'additionalInformation' => array(), 'coordinates' => array())), 'otherAddresses' => array(), 'foreignAddresses' => array()),
+		'contactAddresses' => array('streetAddresses' => array(), 'postOfficeBoxAddresses' => array(array('postOfficeBox' => array('fi' => '121'), 'postalCode' => '28100', 'additionalInformation' => array())), 'foreignAddresses' => array()),
+		'serviceHours' => array('hours' => array(array('type' => 'WeeklyUntilFurtherNoticeServiceHour', 'heading' => array(), 'additionalInformation' => array(), 'weeklyHours' => array('monday' => array('hours' => array(array('start' => '09:00', 'end' => '20:00', 'openingStatus' => 'Open', 'repetition' => 'Weekly', 'additionalInformation' => array())))))), 'holidayServiceHours' => null),
+	);
+	$eservice = array(
+		'contentId' => '44444444-4444-4444-4444-444444444444',
+		'serviceChannelType' => 'EService',
+		'languageVersions' => array('fi' => array('name' => 'Verkkokirjasto', 'summary' => null, 'description' => null, 'webAddress' => array('url' => 'https://satakirjastot.finna.fi', 'name' => null), 'attachmentLinks' => array(), 'supportEmails' => array(), 'supportPhoneNumbers' => array())),
+		'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null),
+	);
+	$unconnected = array('contentId' => '55555555-5555-5555-5555-555555555555', 'serviceChannelType' => 'WebPage', 'languageVersions' => array('fi' => array('name' => 'Ehdotettu kanava', 'webAddress' => array('url' => 'https://example.org'))));
+
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $service);
+	Ptv_Store::put(Ptv_Store::CPT_GD, $gd);
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $location);
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $eservice);
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $unconnected);
+
+	$connections = array(
+		array('serviceContentId' => $service['contentId'], 'serviceChannelContentId' => $location['contentId'], 'chargeType' => null, 'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null), 'languageVersions' => array(), 'contactAddresses' => array()),
+		array('serviceContentId' => $service['contentId'], 'serviceChannelContentId' => $eservice['contentId'], 'chargeType' => null, 'serviceHours' => array('hours' => array(), 'holidayServiceHours' => null), 'languageVersions' => array(), 'contactAddresses' => array()),
+	);
+	Ptv_Store::set_connections_for($service['contentId'], $connections);
+	return compact('service', 'gd', 'location', 'eservice', 'connections');
+}
+
+test('renderer: empty and unknown service id', function () {
+	ptv_fixture();
+	assert_contains('Valitse näytettävä palvelu', Ptv_Renderer::render(array(), 'class="x"'));
+	assert_contains('Palvelua ei löydy', Ptv_Renderer::render(array('serviceId' => '00000000-0000-0000-0000-000000000000'), ''));
+});
+
+test('renderer: general description first, service text supplements, GD charge used', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'showLegislation' => true), 'class="wp-block-ptv-service"');
+	assert_contains('<h2 class="ptv-service__title">Kirjaston asiakaspalvelu</h2>', $html);
+	assert_contains('Lainaa ja palauta.', $html);
+	$gd_pos = strpos($html, 'Pohjakuvauksen kuvaus.');
+	$sv_pos = strpos($html, '<strong>oma</strong>');
+	if ($gd_pos === false || $sv_pos === false || $gd_pos > $sv_pos) {
+		throw new RuntimeException('GD description must come before service description');
+	}
+	assert_contains('<h3 class="ptv-service__heading">Toimi näin</h3><ul><li>Tule kirjastoon</li></ul>', $html);
+	assert_contains('Palvelu on maksuton.', $html, 'charge type inherited from GD');
+	assert_contains('href="https://finlex.fi/laki"', $html);
+	assert_contains('Tausta ja lainsäädäntö', $html);
+});
+
+test('renderer: only connected channels, grouped and ordered', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	assert_contains('Pääkirjasto', $html);
+	assert_contains('Verkkokirjasto', $html);
+	assert_not_contains('Ehdotettu kanava', $html, 'unconnected channel must not render');
+	if (strpos($html, 'ptv-channels__group--servicelocation') > strpos($html, 'ptv-channels__group--eservice')) {
+		throw new RuntimeException('service locations must come before e-services');
+	}
+	assert_contains('Gallen-Kallelankatu 12, 28100 PORI', $html);
+	assert_contains('PL 121, 28100 PORI', $html);
+	assert_contains('href="tel:0447015800"', $html);
+	assert_contains('(pvm/mpm)', $html);
+	assert_contains('mailto:kirjasto@pori.fi', $html);
+	assert_contains('ma 9.00–20.00', $html);
+	assert_contains('class="ptv-button" rel="noopener">Siirry verkkoasiointiin</a>', $html);
+});
+
+test('renderer: connection hours and contacts override channel', function () {
+	$f = ptv_fixture();
+	$conns = $f['connections'];
+	$conns[0]['serviceHours'] = array('hours' => array(array('type' => 'WeeklyUntilFurtherNoticeServiceHour', 'heading' => array(), 'additionalInformation' => array(), 'weeklyHours' => array('tuesday' => array('hours' => array(array('start' => '10:00', 'end' => '12:00', 'openingStatus' => 'Open', 'repetition' => 'Weekly', 'additionalInformation' => array())))))), 'holidayServiceHours' => null);
+	$conns[0]['languageVersions'] = array('fi' => array('description' => 'Vain tiistaisin.', 'contactPhoneNumbers' => array(array('type' => 'DomesticPhone', 'number' => '02 621 5888', 'chargeType' => 'Free', 'chargeDescription' => null, 'additionalInformation' => null)), 'contactEmails' => array(), 'contactWebPages' => array(), 'contactFaxNumbers' => array(), 'chargeTypeAdditionalInformation' => null));
+	$conns[0]['chargeType'] = 'Charged';
+	Ptv_Store::set_connections_for($f['service']['contentId'], $conns);
+
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	assert_contains('ti 10.00–12.00', $html);
+	assert_not_contains('ma 9.00–20.00', $html, 'channel hours replaced by connection hours');
+	assert_contains('02 621 5888', $html);
+	assert_not_contains('044 701 5800', $html, 'channel phone replaced by connection phone');
+	assert_contains('Vain tiistaisin.', $html);
+	assert_contains('Palvelu on maksullinen.', $html);
+});
+
+test('renderer: channel type filter and toggles', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'channelTypes' => array('EService'), 'showTitle' => false, 'showServiceHours' => false), '');
+	assert_not_contains('Pääkirjasto', $html);
+	assert_contains('Verkkokirjasto', $html);
+	assert_not_contains('ptv-service__title', $html);
+	assert_not_contains('ptv-hours', $html);
+});
+
+test('renderer: language switch with fallback', function () {
+	$f = ptv_fixture();
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'language' => 'sv'), '');
+	assert_contains('Bibliotekets kundtjänst', $html);
+	assert_contains('Servicekanaler', $html);
+	assert_contains('Pääkirjasto', $html, 'channel without sv falls back to fi name');
+	assert_contains('lang="sv"', $html);
+});
+
+test('renderer: output is escaped', function () {
+	$f = ptv_fixture();
+	$svc = $f['service'];
+	$svc['languageVersions']['fi']['name'] = '<img src=x onerror=alert(1)>';
+	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId']), '');
+	assert_not_contains('<img', $html);
+	assert_contains('&lt;img', $html);
+});

@@ -1,0 +1,612 @@
+<?php
+
+/**
+ * Renders a PTV service (with its general description and channels) as HTML.
+ *
+ * Processing rules implemented here, from the PTV v12 documentation:
+ *  - General description fields are shown as part of the service; the
+ *    service's own text supplements them (service text after GD text).
+ *  - Connection (liitos) extra information overrides the channel's own
+ *    service hours and contact details when present.
+ *  - Only connected channels are shown, never GD channel suggestions.
+ *
+ * @package WpPtvBlocks
+ */
+
+if (! defined('ABSPATH')) {
+	exit;
+}
+
+final class Ptv_Renderer
+{
+	public const CHANNEL_ORDER = array('ServiceLocation', 'EService', 'WebPage', 'TelephoneService', 'PrintableForm');
+
+	public static function default_attributes(): array
+	{
+		return array(
+			'serviceId'            => '',
+			'language'             => '',
+			'showTitle'            => true,
+			'headingLevel'         => 2,
+			'showSummary'          => true,
+			'showDescription'      => true,
+			'showUserInstructions' => true,
+			'showConditions'       => true,
+			'showCharge'           => true,
+			'showLegislation'      => false,
+			'showChannels'         => true,
+			'channelTypes'         => self::CHANNEL_ORDER,
+			'showServiceHours'     => true,
+			'showChannelDescription' => false,
+			'showOrganization'     => false,
+		);
+	}
+
+	/**
+	 * Render a service block.
+	 */
+	public static function render(array $attributes, string $wrapper_attributes = ''): string
+	{
+		$atts = array_merge(self::default_attributes(), $attributes);
+		$lang = Ptv_Lang::resolve((string) $atts['language']);
+
+		if (empty($atts['serviceId'])) {
+			return self::notice(Ptv_Lang::label('no_service_selected', $lang), $wrapper_attributes);
+		}
+
+		$post_id = Ptv_Store::find_post_id(Ptv_Store::CPT_SERVICE, (string) $atts['serviceId']);
+		$service = $post_id ? Ptv_Store::get_data($post_id) : null;
+		if (! $service) {
+			return self::notice(Ptv_Lang::label('service_not_found', $lang), $wrapper_attributes);
+		}
+
+		$gd = null;
+		if (! empty($service['generalDescriptionContentId'])) {
+			$gd = Ptv_Store::get_by_content_id(Ptv_Store::CPT_GD, (string) $service['generalDescriptionContentId']);
+		}
+		$connections = Ptv_Store::get_connections($post_id);
+
+		$html = self::render_service($service, $gd, $connections, $atts, $lang);
+		return '<div ' . $wrapper_attributes . '>' . $html . '</div>';
+	}
+
+	public static function render_service(array $service, ?array $gd, array $connections, array $atts, string $lang): string
+	{
+		$sv   = Ptv_Lang::pick_version($service['languageVersions'] ?? null, $lang) ?? array();
+		$gv   = $gd ? (Ptv_Lang::pick_version($gd['languageVersions'] ?? null, $lang) ?? array()) : array();
+		$h    = max(1, min(6, (int) $atts['headingLevel']));
+		$sub  = min(6, $h + 1);
+		$out  = '';
+
+		$name = (string) ($sv['name'] ?? $gv['name'] ?? '');
+		if ($atts['showTitle'] && $name !== '') {
+			$out .= sprintf('<h%1$d class="ptv-service__title">%2$s</h%1$d>', $h, esc_html($name));
+		}
+
+		if ($atts['showSummary'] && ! empty($sv['summary'])) {
+			$out .= '<p class="ptv-service__summary">' . esc_html((string) $sv['summary']) . '</p>';
+		}
+
+		if ($atts['showDescription']) {
+			$out .= self::text_section('description', array($gv['description'] ?? null, $sv['description'] ?? null), $lang, $sub, false);
+		}
+		if ($atts['showUserInstructions']) {
+			$out .= self::text_section('user_instructions', array($gv['userInstructions'] ?? null, $sv['userInstructions'] ?? null), $lang, $sub, true);
+		}
+		if ($atts['showConditions']) {
+			$out .= self::text_section('conditions', array($gv['conditions'] ?? null, $sv['conditions'] ?? null), $lang, $sub, true);
+		}
+		if ($atts['showCharge']) {
+			$out .= self::charge_section($service, $gd, $sv, $gv, $lang, $sub);
+		}
+		if ($atts['showLegislation']) {
+			$out .= self::legislation_section(array_merge((array) ($gv['legislationLinks'] ?? array()), (array) ($sv['legislationLinks'] ?? array())), $lang, $sub);
+		}
+		if ($atts['showDescription'] && ! empty($gv['backgroundDescription'])) {
+			$out .= self::text_section('background', array($gv['backgroundDescription']), $lang, $sub, true);
+		}
+
+		if ($atts['showChannels'] && $connections) {
+			$out .= self::channels_section($connections, $atts, $lang, $sub);
+		}
+
+		if ($atts['showOrganization'] && ! empty($service['organizationContentId'])) {
+			$org_name = self::organization_name((string) $service['organizationContentId'], $lang);
+			if ($org_name !== '') {
+				$out .= '<p class="ptv-service__organization"><span class="ptv-label">' . esc_html(Ptv_Lang::label('responsible_org', $lang)) . ':</span> ' . esc_html($org_name) . '</p>';
+			}
+		}
+
+		return '<article class="ptv-service" lang="' . esc_attr($lang) . '" data-ptv-service="' . esc_attr((string) ($service['contentId'] ?? '')) . '">' . $out . '</article>';
+	}
+
+	/* ------------------------------------------------------------ sections */
+
+	/**
+	 * @param array<int, string|null> $texts GD text first, service text second.
+	 */
+	private static function text_section(string $label_key, array $texts, string $lang, int $h, bool $with_heading): string
+	{
+		$html = '';
+		foreach ($texts as $text) {
+			if (is_string($text) && trim($text) !== '') {
+				$html .= Ptv_Markdown::to_html($text);
+			}
+		}
+		if ($html === '') {
+			return '';
+		}
+		$heading = $with_heading ? sprintf('<h%1$d class="ptv-service__heading">%2$s</h%1$d>', $h, esc_html(Ptv_Lang::label($label_key, $lang))) : '';
+		return '<section class="ptv-service__section ptv-service__section--' . esc_attr(str_replace('_', '-', $label_key)) . '">' . $heading . $html . '</section>';
+	}
+
+	private static function charge_section(array $service, ?array $gd, array $sv, array $gv, string $lang, int $h): string
+	{
+		$type = $service['chargeType'] ?? ($gd['chargeType'] ?? null);
+		$info = '';
+		foreach (array($gv['chargeTypeAdditionalInformation'] ?? null, $sv['chargeTypeAdditionalInformation'] ?? null) as $text) {
+			if (is_string($text) && trim($text) !== '') {
+				$info .= Ptv_Markdown::to_html($text);
+			}
+		}
+		if (! $type && $info === '') {
+			return '';
+		}
+		$line = '';
+		if ($type === 'Free') {
+			$line = Ptv_Lang::label('charge_free', $lang);
+		} elseif ($type === 'Charged') {
+			$line = Ptv_Lang::label('charge_charged', $lang);
+		}
+		return '<section class="ptv-service__section ptv-service__section--charge">'
+			. sprintf('<h%1$d class="ptv-service__heading">%2$s</h%1$d>', $h, esc_html(Ptv_Lang::label('charge', $lang)))
+			. ($line !== '' ? '<p>' . esc_html($line) . '</p>' : '')
+			. $info
+			. '</section>';
+	}
+
+	private static function legislation_section(array $links, string $lang, int $h): string
+	{
+		$items = '';
+		foreach ($links as $link) {
+			if (! is_array($link) || empty($link['url'])) {
+				continue;
+			}
+			$items .= '<li>' . self::link((string) $link['url'], (string) ($link['name'] ?? $link['url'])) . '</li>';
+		}
+		if ($items === '') {
+			return '';
+		}
+		return '<section class="ptv-service__section ptv-service__section--legislation">'
+			. sprintf('<h%1$d class="ptv-service__heading">%2$s</h%1$d>', $h, esc_html(Ptv_Lang::label('legislation', $lang)))
+			. '<ul>' . $items . '</ul></section>';
+	}
+
+	private static function channels_section(array $connections, array $atts, string $lang, int $h): string
+	{
+		$allowed = (array) $atts['channelTypes'];
+		$groups  = array_fill_keys(self::CHANNEL_ORDER, array());
+
+		foreach ($connections as $connection) {
+			if (! is_array($connection) || empty($connection['serviceChannelContentId'])) {
+				continue;
+			}
+			$channel = Ptv_Store::get_by_content_id(Ptv_Store::CPT_CHANNEL, (string) $connection['serviceChannelContentId']);
+			if (! $channel) {
+				continue;
+			}
+			$type = (string) ($channel['serviceChannelType'] ?? '');
+			if (! isset($groups[$type]) || ! in_array($type, $allowed, true)) {
+				continue;
+			}
+			$groups[$type][] = array('channel' => $channel, 'connection' => $connection);
+		}
+
+		$out = '';
+		foreach ($groups as $type => $entries) {
+			if (! $entries) {
+				continue;
+			}
+			usort($entries, static fn($a, $b) => strcasecmp(self::channel_name($a['channel'], $lang), self::channel_name($b['channel'], $lang)));
+			$out .= '<div class="ptv-channels__group ptv-channels__group--' . esc_attr(strtolower($type)) . '">';
+			$out .= sprintf('<h%1$d class="ptv-channels__type">%2$s</h%1$d>', min(6, $h + 1), esc_html(Ptv_Lang::label('channel_' . $type, $lang)));
+			foreach ($entries as $entry) {
+				$out .= self::render_channel($entry['channel'], $entry['connection'], $atts, $lang, min(6, $h + 2));
+			}
+			$out .= '</div>';
+		}
+		if ($out === '') {
+			return '';
+		}
+		return '<section class="ptv-service__section ptv-service__section--channels ptv-channels">'
+			. sprintf('<h%1$d class="ptv-service__heading">%2$s</h%1$d>', $h, esc_html(Ptv_Lang::label('channels', $lang)))
+			. $out . '</section>';
+	}
+
+	/* ------------------------------------------------------------ channels */
+
+	public static function channel_name(array $channel, string $lang): string
+	{
+		$v = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang) ?? array();
+		if (! empty($v['isAlternativeNamePrimary']) && ! empty($v['alternativeName'])) {
+			return (string) $v['alternativeName'];
+		}
+		return (string) ($v['name'] ?? '');
+	}
+
+	public static function render_channel(array $channel, array $connection, array $atts, string $lang, int $h): string
+	{
+		$type = (string) ($channel['serviceChannelType'] ?? '');
+		$cv   = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang) ?? array();
+		$xv   = Ptv_Lang::pick_version($connection['languageVersions'] ?? null, $lang) ?? array();
+		$name = self::channel_name($channel, $lang);
+
+		$body = '';
+
+		// Connection description supplements the channel.
+		if (! empty($xv['description'])) {
+			$body .= '<div class="ptv-channel__connection-description">' . Ptv_Markdown::to_html((string) $xv['description']) . '</div>';
+		}
+		if ($atts['showChannelDescription']) {
+			$text = $cv['description'] ?? $cv['summary'] ?? '';
+			if (is_string($text) && $text !== '') {
+				$body .= '<div class="ptv-channel__description">' . Ptv_Markdown::to_html($text) . '</div>';
+			}
+		} elseif (! empty($cv['summary'])) {
+			$body .= '<p class="ptv-channel__summary">' . esc_html((string) $cv['summary']) . '</p>';
+		}
+
+		// Primary action per channel type.
+		if ($type === 'EService' || $type === 'WebPage') {
+			$url = $cv['webAddress']['url'] ?? '';
+			if ($url) {
+				$label = $type === 'EService' ? 'go_to_eservice' : 'go_to_webpage';
+				$body .= '<p class="ptv-channel__action">' . self::link((string) $url, Ptv_Lang::label($label, $lang), 'ptv-button') . '</p>';
+			}
+		}
+
+		if ($type === 'ServiceLocation') {
+			$body .= self::addresses_list($channel['location']['streetAddresses'] ?? array(), 'address', $lang);
+			$body .= self::other_addresses_list($channel['location']['otherAddresses'] ?? array(), $lang);
+			$body .= self::foreign_addresses_list($channel['location']['foreignAddresses'] ?? array(), 'address', $lang);
+		}
+
+		if ($type === 'PrintableForm') {
+			$body .= self::form_files($cv, $lang);
+			$body .= self::delivery_addresses($channel['deliveryAddresses'] ?? array(), $lang);
+		}
+
+		// Contacts: connection overrides channel when connection provides any.
+		$body .= self::contacts($channel, $cv, $connection, $xv, $type, $lang);
+
+		// Attachments (e-service and printable form).
+		if (! empty($cv['attachmentLinks']) && is_array($cv['attachmentLinks'])) {
+			$items = '';
+			foreach ($cv['attachmentLinks'] as $att) {
+				if (is_array($att) && ! empty($att['url'])) {
+					$items .= '<li>' . self::link((string) $att['url'], (string) ($att['name'] ?? $att['url']))
+						. (! empty($att['additionalInformation']) ? ' <span class="ptv-muted">' . esc_html((string) $att['additionalInformation']) . '</span>' : '')
+						. '</li>';
+				}
+			}
+			if ($items !== '') {
+				$body .= '<div class="ptv-channel__attachments"><span class="ptv-label">' . esc_html(Ptv_Lang::label('attachments', $lang)) . '</span><ul>' . $items . '</ul></div>';
+			}
+		}
+
+		// Service hours: connection hours replace channel hours when given.
+		if ($atts['showServiceHours']) {
+			$hours = ! empty($connection['serviceHours']['hours']) || ! empty($connection['serviceHours']['holidayServiceHours'])
+				? $connection['serviceHours']
+				: ($channel['serviceHours'] ?? null);
+			$body .= self::hours_block(is_array($hours) ? $hours : null, $lang);
+		}
+
+		// Charge information specific to this connection.
+		$charge = $connection['chargeType'] ?? null;
+		$charge_info = $xv['chargeTypeAdditionalInformation'] ?? '';
+		if ($charge || $charge_info) {
+			$line = match ($charge) {
+				'Free'    => Ptv_Lang::label('charge_free', $lang),
+				'Charged' => Ptv_Lang::label('charge_charged', $lang),
+				'Other'   => Ptv_Lang::label('charge_other', $lang),
+				default   => '',
+			};
+			$body .= '<div class="ptv-channel__charge">'
+				. ($line !== '' ? '<p>' . esc_html($line) . '</p>' : '')
+				. (is_string($charge_info) && $charge_info !== '' ? Ptv_Markdown::to_html($charge_info) : '')
+				. '</div>';
+		}
+
+		return '<div class="ptv-channel ptv-channel--' . esc_attr(strtolower($type)) . '" data-ptv-channel="' . esc_attr((string) ($channel['contentId'] ?? '')) . '">'
+			. sprintf('<h%1$d class="ptv-channel__name">%2$s</h%1$d>', $h, esc_html($name))
+			. $body
+			. '</div>';
+	}
+
+	private static function contacts(array $channel, array $cv, array $connection, array $xv, string $type, string $lang): string
+	{
+		$conn_has_contacts = ! empty($xv['contactPhoneNumbers']) || ! empty($xv['contactEmails']) || ! empty($xv['contactWebPages']) || ! empty($xv['contactFaxNumbers'])
+			|| ! empty($connection['contactAddresses']['streetAddresses']) || ! empty($connection['contactAddresses']['postOfficeBoxAddresses']);
+
+		if ($conn_has_contacts) {
+			$phones = (array) ($xv['contactPhoneNumbers'] ?? array());
+			$faxes  = (array) ($xv['contactFaxNumbers'] ?? array());
+			$emails = (array) ($xv['contactEmails'] ?? array());
+			$webs   = (array) ($xv['contactWebPages'] ?? array());
+			$postal = $connection['contactAddresses'] ?? array();
+		} else {
+			$phones = (array) ($cv['contactPhoneNumbers'] ?? $cv['supportPhoneNumbers'] ?? $cv['phoneNumbers'] ?? array());
+			$faxes  = (array) ($cv['contactFaxNumbers'] ?? array());
+			$emails = (array) ($cv['contactEmails'] ?? $cv['supportEmails'] ?? array());
+			$webs   = (array) ($cv['contactWebPages'] ?? array());
+			$postal = $channel['contactAddresses'] ?? array();
+		}
+
+		$rows = '';
+		foreach ($phones as $phone) {
+			if (is_array($phone)) {
+				$rows .= self::phone_row($phone, $lang);
+			}
+		}
+		foreach ($faxes as $fax) {
+			if (is_array($fax)) {
+				$rows .= self::phone_row($fax, $lang);
+			}
+		}
+		foreach ($emails as $email) {
+			$address = is_array($email) ? (string) ($email['email'] ?? '') : (string) $email;
+			if ($address !== '' && is_email($address)) {
+				$rows .= '<div class="ptv-contact ptv-contact--email"><span class="ptv-label">' . esc_html(Ptv_Lang::label('email', $lang)) . '</span> <a href="mailto:' . esc_attr($address) . '">' . esc_html($address) . '</a></div>';
+			}
+		}
+		// Service locations show their web pages here; e-services and web pages already show their main link.
+		if ($type === 'ServiceLocation' || $type === 'TelephoneService' || $conn_has_contacts) {
+			foreach ($webs as $web) {
+				if (is_array($web) && ! empty($web['url'])) {
+					$rows .= '<div class="ptv-contact ptv-contact--web"><span class="ptv-label">' . esc_html(Ptv_Lang::label('web', $lang)) . '</span> ' . self::link((string) $web['url'], (string) ($web['name'] ?? $web['url'])) . '</div>';
+				}
+			}
+			if ($type === 'TelephoneService' && ! $conn_has_contacts && ! empty($cv['webAddress']['url'])) {
+				$rows .= '<div class="ptv-contact ptv-contact--web"><span class="ptv-label">' . esc_html(Ptv_Lang::label('web', $lang)) . '</span> ' . self::link((string) $cv['webAddress']['url'], (string) ($cv['webAddress']['name'] ?: $cv['webAddress']['url'])) . '</div>';
+			}
+		}
+		if (is_array($postal)) {
+			$rows .= self::addresses_list($postal['streetAddresses'] ?? array(), 'postal_address', $lang);
+			$rows .= self::po_box_list($postal['postOfficeBoxAddresses'] ?? array(), $lang);
+			$rows .= self::foreign_addresses_list($postal['foreignAddresses'] ?? array(), 'postal_address', $lang);
+		}
+
+		return $rows !== '' ? '<div class="ptv-channel__contacts">' . $rows . '</div>' : '';
+	}
+
+	private static function phone_row(array $phone, string $lang): string
+	{
+		$number = trim((string) ($phone['number'] ?? ''));
+		if ($number === '') {
+			return '';
+		}
+		$type  = (string) ($phone['type'] ?? 'DomesticPhone');
+		$dial  = trim((string) ($phone['dialCode'] ?? ''));
+		$full  = $dial !== '' && $type !== 'DomesticPhone' ? $dial . ' ' . $number : $number;
+		$label = match ($type) {
+			'Fax'   => 'fax',
+			'Sms'   => 'sms',
+			default => 'phone',
+		};
+		$charge = match ((string) ($phone['chargeType'] ?? '')) {
+			'Free'        => Ptv_Lang::label('phone_free', $lang),
+			'Charged'     => Ptv_Lang::label('phone_charged', $lang),
+			'ExtraCharge' => Ptv_Lang::label('phone_extra', $lang),
+			default       => '',
+		};
+		$extra = array_filter(array(
+			$charge,
+			is_string($phone['chargeDescription'] ?? null) ? trim($phone['chargeDescription']) : '',
+			is_string($phone['additionalInformation'] ?? null) ? trim($phone['additionalInformation']) : '',
+		));
+		$tel  = preg_replace('/[^0-9+]/', '', ($dial !== '' ? $dial : '') . $number);
+		$link = $type === 'Fax' ? esc_html($full) : '<a href="tel:' . esc_attr($tel) . '">' . esc_html($full) . '</a>';
+
+		return '<div class="ptv-contact ptv-contact--' . esc_attr(strtolower($label)) . '"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label, $lang)) . '</span> ' . $link
+			. ($extra ? ' <span class="ptv-muted">(' . esc_html(implode(', ', $extra)) . ')</span>' : '')
+			. '</div>';
+	}
+
+	/* ------------------------------------------------------------ addresses */
+
+	public static function format_street_address(array $address, string $lang): string
+	{
+		$street = Ptv_Lang::pick_text($address['streetName'] ?? null, $lang);
+		$detail = trim((string) ($address['addressDetail'] ?? ''));
+		$postal = trim((string) ($address['postalCode'] ?? ''));
+		$office = self::post_office($postal, $lang);
+		$line1  = trim($street . ' ' . $detail);
+		$line2  = trim($postal . ' ' . $office);
+		return trim($line1 . ($line2 !== '' ? ', ' . $line2 : ''));
+	}
+
+	private static function addresses_list(array $addresses, string $label_key, string $lang): string
+	{
+		$rows = '';
+		foreach ($addresses as $address) {
+			if (! is_array($address)) {
+				continue;
+			}
+			$text = self::format_street_address($address, $lang);
+			if ($text === '') {
+				continue;
+			}
+			$info = Ptv_Lang::pick_text($address['additionalInformation'] ?? null, $lang);
+			$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</span> '
+				. '<a href="' . esc_url('https://www.google.com/maps/search/?api=1&query=' . rawurlencode($text)) . '" rel="noopener" target="_blank">' . esc_html($text) . '</a>'
+				. ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : '')
+				. '</div>';
+		}
+		return $rows;
+	}
+
+	private static function other_addresses_list(array $addresses, string $lang): string
+	{
+		$rows = '';
+		foreach ($addresses as $address) {
+			if (! is_array($address)) {
+				continue;
+			}
+			$info   = Ptv_Lang::pick_text($address['additionalInformation'] ?? null, $lang);
+			$postal = trim((string) ($address['postalCode'] ?? ''));
+			$text   = trim($info . ($postal !== '' ? ', ' . $postal . ' ' . self::post_office($postal, $lang) : ''));
+			if ($text !== '') {
+				$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label('address', $lang)) . '</span> ' . esc_html($text) . '</div>';
+			}
+		}
+		return $rows;
+	}
+
+	private static function foreign_addresses_list(array $addresses, string $label_key, string $lang): string
+	{
+		$rows = '';
+		foreach ($addresses as $address) {
+			if (! is_array($address)) {
+				continue;
+			}
+			$text = Ptv_Lang::pick_text($address['address'] ?? null, $lang);
+			if ($text !== '') {
+				$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</span> ' . esc_html($text . (! empty($address['countryCode']) ? ', ' . $address['countryCode'] : '')) . '</div>';
+			}
+		}
+		return $rows;
+	}
+
+	private static function po_box_list(array $addresses, string $lang): string
+	{
+		$rows = '';
+		foreach ($addresses as $address) {
+			if (! is_array($address)) {
+				continue;
+			}
+			$box    = Ptv_Lang::pick_text($address['postOfficeBox'] ?? null, $lang);
+			$postal = trim((string) ($address['postalCode'] ?? ''));
+			$text   = trim(Ptv_Lang::label('po_box', $lang) . ' ' . $box . ($postal !== '' ? ', ' . $postal . ' ' . self::post_office($postal, $lang) : ''));
+			$info   = Ptv_Lang::pick_text($address['additionalInformation'] ?? null, $lang);
+			$rows  .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label('postal_address', $lang)) . '</span> ' . esc_html($text)
+				. ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : '') . '</div>';
+		}
+		return $rows;
+	}
+
+	private static function delivery_addresses(array $addresses, string $lang): string
+	{
+		$rows = '';
+		foreach ($addresses as $address) {
+			if (! is_array($address)) {
+				continue;
+			}
+			$recipient = Ptv_Lang::pick_text($address['recipient'] ?? null, $lang);
+			$text      = match ((string) ($address['deliveryAddressType'] ?? '')) {
+				'StreetAddress'       => self::format_street_address($address, $lang),
+				'PostOfficeBox'       => trim(Ptv_Lang::label('po_box', $lang) . ' ' . Ptv_Lang::pick_text($address['postOfficeBox'] ?? null, $lang) . ', ' . (string) ($address['postalCode'] ?? '') . ' ' . self::post_office((string) ($address['postalCode'] ?? ''), $lang)),
+				'DeliveryInformation' => Ptv_Lang::pick_text($address['deliveryInformation'] ?? null, $lang),
+				default               => '',
+			};
+			if ($text === '') {
+				continue;
+			}
+			$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label('delivery_address', $lang)) . '</span> '
+				. esc_html(($recipient !== '' ? $recipient . ', ' : '') . $text) . '</div>';
+		}
+		return $rows;
+	}
+
+	private static function form_files(array $cv, string $lang): string
+	{
+		$items = '';
+		foreach ((array) ($cv['formFiles'] ?? array()) as $file) {
+			if (is_array($file) && ! empty($file['url'])) {
+				$items .= '<li>' . self::link((string) $file['url'], (string) ($file['name'] ?? $file['url'])) . (! empty($file['type']) ? ' <span class="ptv-muted">(' . esc_html(strtoupper((string) $file['type'])) . ')</span>' : '') . '</li>';
+			}
+		}
+		$out = '';
+		if (! empty($cv['formIdentifier'])) {
+			$out .= '<p class="ptv-channel__form-id"><span class="ptv-label">' . esc_html(Ptv_Lang::label('form_identifier', $lang)) . '</span> ' . esc_html((string) $cv['formIdentifier']) . '</p>';
+		}
+		if ($items !== '') {
+			$out .= '<div class="ptv-channel__forms"><span class="ptv-label">' . esc_html(Ptv_Lang::label('forms', $lang)) . '</span><ul>' . $items . '</ul></div>';
+		}
+		return $out;
+	}
+
+	private static function hours_block(?array $hours, string $lang): string
+	{
+		$rows = Ptv_Hours::format($hours, $lang);
+		if (! $rows) {
+			return '';
+		}
+		$out = '<div class="ptv-hours"><span class="ptv-label">' . esc_html(Ptv_Lang::label('service_hours', $lang)) . '</span>';
+		foreach ($rows as $row) {
+			$out .= '<div class="ptv-hours__row ptv-hours__row--' . esc_attr($row['type']) . '">';
+			if ($row['heading'] !== '') {
+				$out .= '<div class="ptv-hours__heading">' . esc_html($row['heading']) . '</div>';
+			}
+			if ($row['lines']) {
+				$out .= '<ul class="ptv-hours__lines"><li>' . implode('</li><li>', array_map('esc_html', $row['lines'])) . '</li></ul>';
+			}
+			if ($row['info'] !== '') {
+				$out .= '<div class="ptv-hours__info ptv-muted">' . esc_html($row['info']) . '</div>';
+			}
+			$out .= '</div>';
+		}
+		return $out . '</div>';
+	}
+
+	/* ------------------------------------------------------------ helpers */
+
+	/**
+	 * Post office name for a postal code. Populated by the optional postal
+	 * code sync; falls back to empty so the address still renders.
+	 */
+	public static function post_office(string $postal_code, string $lang): string
+	{
+		if ($postal_code === '') {
+			return '';
+		}
+		$map = get_option('ptv_postal_codes', array());
+		if (! is_array($map) || empty($map[$postal_code])) {
+			return '';
+		}
+		$entry = $map[$postal_code];
+		return is_array($entry) ? Ptv_Lang::pick_text($entry, $lang) : (string) $entry;
+	}
+
+	private static function organization_name(string $org_id, string $lang): string
+	{
+		$cache_key = 'ptv_org_' . md5($org_id . $lang);
+		$cached    = get_transient($cache_key);
+		if (is_string($cached)) {
+			return $cached;
+		}
+		$client = new Ptv_Api_Client();
+		$org    = $client->get_organization($org_id);
+		$name   = '';
+		if (! is_wp_error($org)) {
+			$v    = Ptv_Lang::pick_version($org['languageVersions'] ?? null, $lang) ?? array();
+			$name = (string) ($v['name'] ?? '');
+		}
+		set_transient($cache_key, $name, DAY_IN_SECONDS);
+		return $name;
+	}
+
+	private static function link(string $url, string $text, string $class = ''): string
+	{
+		$safe_url = esc_url($url);
+		if ($safe_url === '') {
+			return esc_html($text);
+		}
+		return '<a href="' . $safe_url . '"' . ($class !== '' ? ' class="' . esc_attr($class) . '"' : '') . ' rel="noopener">' . esc_html($text !== '' ? $text : $url) . '</a>';
+	}
+
+	private static function notice(string $message, string $wrapper_attributes): string
+	{
+		return '<div ' . $wrapper_attributes . '><p class="ptv-service__notice">' . esc_html($message) . '</p></div>';
+	}
+}

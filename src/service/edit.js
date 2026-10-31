@@ -1,0 +1,229 @@
+import { __ } from '@wordpress/i18n';
+import { useState, useEffect, useMemo } from '@wordpress/element';
+import apiFetch from '@wordpress/api-fetch';
+import { addQueryArgs } from '@wordpress/url';
+import { useBlockProps, InspectorControls } from '@wordpress/block-editor';
+import ServerSideRender from '@wordpress/server-side-render';
+import {
+	PanelBody,
+	ComboboxControl,
+	ToggleControl,
+	SelectControl,
+	CheckboxControl,
+	Spinner,
+	Notice,
+	Placeholder,
+} from '@wordpress/components';
+import { institution } from '@wordpress/icons';
+
+const CHANNEL_TYPES = [
+	{ value: 'ServiceLocation', label: __( 'Palvelupaikat', 'wp-ptv-blocks' ) },
+	{ value: 'EService', label: __( 'Verkkoasiointi', 'wp-ptv-blocks' ) },
+	{ value: 'WebPage', label: __( 'Verkkosivut', 'wp-ptv-blocks' ) },
+	{ value: 'TelephoneService', label: __( 'Puhelinasiointi', 'wp-ptv-blocks' ) },
+	{ value: 'PrintableForm', label: __( 'Tulostettavat lomakkeet', 'wp-ptv-blocks' ) },
+];
+
+const LANGUAGES = [
+	{ value: '', label: __( 'Sivun kieli (automaattinen)', 'wp-ptv-blocks' ) },
+	{ value: 'fi', label: 'suomi' },
+	{ value: 'sv', label: 'svenska' },
+	{ value: 'en', label: 'English' },
+	{ value: 'se', label: 'davvisámegiella' },
+	{ value: 'smn', label: 'anarâškielâ' },
+	{ value: 'sms', label: 'nuõrttsääʹmǩiõll' },
+];
+
+/**
+ * Search synced PTV services through the core REST endpoint of the hidden CPT.
+ */
+function useServiceSearch( search, selectedId ) {
+	const [ options, setOptions ] = useState( [] );
+	const [ loading, setLoading ] = useState( false );
+	const [ error, setError ] = useState( null );
+
+	useEffect( () => {
+		let cancelled = false;
+		setLoading( true );
+		setError( null );
+		const query = {
+			per_page: 50,
+			orderby: 'title',
+			order: 'asc',
+			_fields: 'id,title,meta',
+		};
+		if ( search ) {
+			query.search = search;
+		}
+		apiFetch( { path: addQueryArgs( '/wp/v2/ptv-services', query ) } )
+			.then( ( posts ) => {
+				if ( cancelled ) {
+					return;
+				}
+				const mapped = posts
+					.map( ( post ) => ( {
+						value: post.meta?._ptv_content_id || '',
+						label: `${ post.title?.rendered || '' } (${ post.meta?._ptv_type || '' })`.replace( ' ()', '' ),
+					} ) )
+					.filter( ( o ) => o.value );
+				setOptions( mapped );
+			} )
+			.catch( ( e ) => {
+				if ( ! cancelled ) {
+					setError( e?.message || __( 'Haku epäonnistui.', 'wp-ptv-blocks' ) );
+				}
+			} )
+			.finally( () => {
+				if ( ! cancelled ) {
+					setLoading( false );
+				}
+			} );
+		return () => {
+			cancelled = true;
+		};
+	}, [ search ] );
+
+	// Make sure the selected value is always present as an option so the label shows.
+	const [ selectedOption, setSelectedOption ] = useState( null );
+	useEffect( () => {
+		if ( ! selectedId ) {
+			setSelectedOption( null );
+			return;
+		}
+		const found = options.find( ( o ) => o.value === selectedId );
+		if ( found ) {
+			setSelectedOption( found );
+			return;
+		}
+		if ( selectedOption?.value === selectedId ) {
+			return;
+		}
+		apiFetch( {
+			// post_name equals the PTV content id, so slug is an exact lookup.
+			path: addQueryArgs( '/wp/v2/ptv-services', {
+				per_page: 1,
+				slug: selectedId,
+				_fields: 'id,title,meta',
+			} ),
+		} )
+			.then( ( posts ) => {
+				const post = posts.find( ( p ) => p.meta?._ptv_content_id === selectedId );
+				setSelectedOption( {
+					value: selectedId,
+					label: post ? post.title?.rendered : `${ selectedId } (${ __( 'ei synkronoitu', 'wp-ptv-blocks' ) })`,
+				} );
+			} )
+			.catch( () => setSelectedOption( { value: selectedId, label: selectedId } ) );
+	}, [ selectedId, options ] );
+
+	const merged = useMemo( () => {
+		if ( selectedOption && ! options.some( ( o ) => o.value === selectedOption.value ) ) {
+			return [ selectedOption, ...options ];
+		}
+		return options;
+	}, [ options, selectedOption ] );
+
+	return { options: merged, loading, error };
+}
+
+export default function Edit( { attributes, setAttributes } ) {
+	const [ search, setSearch ] = useState( '' );
+	const { options, loading, error } = useServiceSearch( search, attributes.serviceId );
+	const blockProps = useBlockProps();
+
+	const toggle = ( key ) => ( value ) => setAttributes( { [ key ]: value } );
+
+	const toggleChannelType = ( type ) => ( checked ) => {
+		const current = attributes.channelTypes || [];
+		setAttributes( {
+			channelTypes: checked
+				? [ ...new Set( [ ...current, type ] ) ]
+				: current.filter( ( t ) => t !== type ),
+		} );
+	};
+
+	return (
+		<>
+			<InspectorControls>
+				<PanelBody title={ __( 'Palvelu', 'wp-ptv-blocks' ) } initialOpen>
+					<ComboboxControl
+						label={ __( 'Valitse palvelu', 'wp-ptv-blocks' ) }
+						help={ __( 'Vain synkronoidut palvelut ovat valittavissa. Kirjoita hakeaksesi nimellä.', 'wp-ptv-blocks' ) }
+						value={ attributes.serviceId }
+						options={ options }
+						onFilterValueChange={ setSearch }
+						onChange={ ( value ) => setAttributes( { serviceId: value || '' } ) }
+						__nextHasNoMarginBottom
+						__next40pxDefaultSize
+					/>
+					{ loading && <Spinner /> }
+					{ error && (
+						<Notice status="error" isDismissible={ false }>
+							{ error }
+						</Notice>
+					) }
+					<SelectControl
+						label={ __( 'Kieli', 'wp-ptv-blocks' ) }
+						value={ attributes.language }
+						options={ LANGUAGES }
+						onChange={ ( value ) => setAttributes( { language: value } ) }
+						__nextHasNoMarginBottom
+						__next40pxDefaultSize
+					/>
+				</PanelBody>
+
+				<PanelBody title={ __( 'Palvelun tiedot', 'wp-ptv-blocks' ) } initialOpen={ false }>
+					<ToggleControl label={ __( 'Nimi', 'wp-ptv-blocks' ) } checked={ attributes.showTitle } onChange={ toggle( 'showTitle' ) } __nextHasNoMarginBottom />
+					{ attributes.showTitle && (
+						<SelectControl
+							label={ __( 'Otsikkotaso', 'wp-ptv-blocks' ) }
+							value={ String( attributes.headingLevel ) }
+							options={ [ 1, 2, 3, 4 ].map( ( n ) => ( { value: String( n ), label: `H${ n }` } ) ) }
+							onChange={ ( value ) => setAttributes( { headingLevel: Number( value ) } ) }
+							__nextHasNoMarginBottom
+							__next40pxDefaultSize
+						/>
+					) }
+					<ToggleControl label={ __( 'Tiivistelmä', 'wp-ptv-blocks' ) } checked={ attributes.showSummary } onChange={ toggle( 'showSummary' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Kuvaus', 'wp-ptv-blocks' ) } checked={ attributes.showDescription } onChange={ toggle( 'showDescription' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Toimi näin', 'wp-ptv-blocks' ) } checked={ attributes.showUserInstructions } onChange={ toggle( 'showUserInstructions' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Kenelle ja millä ehdoin', 'wp-ptv-blocks' ) } checked={ attributes.showConditions } onChange={ toggle( 'showConditions' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Maksullisuus', 'wp-ptv-blocks' ) } checked={ attributes.showCharge } onChange={ toggle( 'showCharge' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Lainsäädäntö', 'wp-ptv-blocks' ) } checked={ attributes.showLegislation } onChange={ toggle( 'showLegislation' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Vastuuorganisaatio', 'wp-ptv-blocks' ) } checked={ attributes.showOrganization } onChange={ toggle( 'showOrganization' ) } __nextHasNoMarginBottom />
+				</PanelBody>
+
+				<PanelBody title={ __( 'Asiointikanavat', 'wp-ptv-blocks' ) } initialOpen={ false }>
+					<ToggleControl label={ __( 'Näytä asiointikanavat', 'wp-ptv-blocks' ) } checked={ attributes.showChannels } onChange={ toggle( 'showChannels' ) } __nextHasNoMarginBottom />
+					{ attributes.showChannels && (
+						<>
+							{ CHANNEL_TYPES.map( ( type ) => (
+								<CheckboxControl
+									key={ type.value }
+									label={ type.label }
+									checked={ ( attributes.channelTypes || [] ).includes( type.value ) }
+									onChange={ toggleChannelType( type.value ) }
+									__nextHasNoMarginBottom
+								/>
+							) ) }
+							<ToggleControl label={ __( 'Palveluajat', 'wp-ptv-blocks' ) } checked={ attributes.showServiceHours } onChange={ toggle( 'showServiceHours' ) } __nextHasNoMarginBottom />
+							<ToggleControl label={ __( 'Kanavan kuvausteksti', 'wp-ptv-blocks' ) } checked={ attributes.showChannelDescription } onChange={ toggle( 'showChannelDescription' ) } __nextHasNoMarginBottom />
+						</>
+					) }
+				</PanelBody>
+			</InspectorControls>
+
+			<div { ...blockProps }>
+				{ attributes.serviceId ? (
+					<ServerSideRender block="ptv/service" attributes={ attributes } />
+				) : (
+					<Placeholder
+						icon={ institution }
+						label={ __( 'PTV-palvelu', 'wp-ptv-blocks' ) }
+						instructions={ __( 'Valitse näytettävä palvelu lohkon asetuksista oikealta.', 'wp-ptv-blocks' ) }
+					/>
+				) }
+			</div>
+		</>
+	);
+}
