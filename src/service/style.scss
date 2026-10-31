@@ -48,38 +48,45 @@
 	}
 
 	details.ptv-channel--collapsible {
+		// Accent colour of the plus/minus icon; themes can override --ptv-accent.
+		--ptv-accent: currentColor;
+
 		> summary {
 			cursor: pointer;
 			list-style: none;
 			display: flex;
 			align-items: center;
-			gap: 0.5em;
+			justify-content: space-between;
+			gap: 1em;
 
 			&::-webkit-details-marker {
 				display: none;
 			}
 
-			&::before {
-				content: "";
-				flex: 0 0 auto;
-				width: 0.5em;
-				height: 0.5em;
-				border-right: 2px solid currentColor;
-				border-bottom: 2px solid currentColor;
-				transform: rotate(-45deg);
-				transition: transform 0.15s ease;
-			}
-
 			> .ptv-channel__name {
 				margin: 0;
+				font-weight: 700;
+			}
+
+			// Plus icon: a horizontal and a vertical bar drawn with gradients.
+			&::after {
+				content: "";
+				flex: 0 0 auto;
+				width: 1em;
+				height: 1em;
+				background:
+					linear-gradient(var(--ptv-accent), var(--ptv-accent)) center / 100% 2px no-repeat,
+					linear-gradient(var(--ptv-accent), var(--ptv-accent)) center / 2px 100% no-repeat;
+				transition: transform 0.15s ease;
 			}
 		}
 
 		&[open] > summary {
 			margin-bottom: 0.75em;
 
-			&::before {
-				transform: rotate(45deg);
+			// Minus: hide the vertical bar.
+			&::after {
+				background: linear-gradient(var(--ptv-accent), var(--ptv-accent)) center / 100% 2px no-repeat;
 			}
 		}
 	}
