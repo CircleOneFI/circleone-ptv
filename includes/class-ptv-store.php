@@ -120,19 +120,27 @@ final class Ptv_Store
 		return array(self::CPT_SERVICE, self::CPT_CHANNEL, self::CPT_GD);
 	}
 
+	/**
+	 * Post id by PTV content id. upsert() stores the content id as post_name,
+	 * which is indexed; the meta lookup is a fallback in case WordPress ever
+	 * gave the post a suffixed slug, so a sync never creates duplicates.
+	 */
 	public static function find_post_id(string $post_type, string $content_id): int
 	{
-		$ids = get_posts(
-			array(
-				'post_type'      => $post_type,
-				'post_status'    => 'any',
-				'posts_per_page' => 1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-				'meta_key'       => self::META_CONTENT_ID,
-				'meta_value'     => $content_id,
-			)
+		if ($content_id === '') {
+			return 0;
+		}
+		$query = array(
+			'post_type'      => $post_type,
+			'post_status'    => 'any',
+			'posts_per_page' => 1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
 		);
+		$ids = get_posts($query + array('name' => sanitize_title($content_id)));
+		if (! $ids) {
+			$ids = get_posts($query + array('meta_key' => self::META_CONTENT_ID, 'meta_value' => $content_id));
+		}
 		return $ids ? (int) $ids[0] : 0;
 	}
 
