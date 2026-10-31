@@ -297,7 +297,7 @@ Nämä poikkeavat PTV:n dokumentaatiosta ja on todettu tuotantoympäristössä:
 - Puhelinnumeroiden `dialCode` tulee ilman plusmerkkiä.
 - Muotoillut tekstikentät ovat Markdownia ilman kuvia ja linkkejä.
 
-Rajapinnan dokumentaatio: https://docs.palvelutietovaranto.trn.suomi.fi/api-documentation/v12/ (OpenAPI-määrittely osoitteessa `./openapi.json`). Rajapintaversio 11 poistuu käytöstä huhtikuussa 2027.
+Rajapinnan dokumentaatio: https://docs.palvelutietovaranto.trn.suomi.fi/api-documentation/v12/ (OpenAPI-määrittely osoitteessa `./openapi.json`). Kopio määrittelystä on repossa tiedostona `docs/openapi-v12.json` (ladattu 31.10.2026). Rajapintaversio 11 poistuu käytöstä huhtikuussa 2027.
 
 ## Kehitys
 
