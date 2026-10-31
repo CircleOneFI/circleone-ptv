@@ -57,6 +57,28 @@ final class Ptv_Codes
 		return implode(', ', array_unique($names));
 	}
 
+	/** Whether a code has a stored name. */
+	public static function known(string $list, string $code): bool
+	{
+		$all = get_option(self::OPTION, array());
+		return is_array($all) && ! empty($all[$list][$code]);
+	}
+
+	/**
+	 * Store or replace the name of one code without touching the rest of the list.
+	 *
+	 * @param array<string, string>|string $name Language map or plain string.
+	 */
+	public static function put(string $list, string $code, $name): void
+	{
+		$all = get_option(self::OPTION, array());
+		if (! is_array($all)) {
+			$all = array();
+		}
+		$all[$list][$code] = $name;
+		update_option(self::OPTION, $all, false);
+	}
+
 	/**
 	 * Replace one list with API items ({code, name: {fi: ..}}).
 	 */

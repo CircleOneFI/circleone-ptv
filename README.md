@@ -157,8 +157,9 @@ stateDiagram-v2
     services --> connections
     connections --> channels
     channels --> gds
-    gds --> archived: inkrementaalinen
-    gds --> translate: täysi
+    gds --> organizations
+    organizations --> archived: inkrementaalinen
+    organizations --> translate: täysi
     archived --> translate
     translate --> cleanup: täysi
     translate --> [*]: inkrementaalinen
@@ -168,6 +169,7 @@ stateDiagram-v2
     state "connections: liitokset 20 palvelun erissä" as connections
     state "channels: kanavat, ensin oman organisaation haku, sitten yksittäin" as channels
     state "gds: pohjakuvaukset" as gds
+    state "organizations: palveluissa mainittujen organisaatioiden nimet" as organizations
     state "archived: arkistoidun sisällön poisto" as archived
     state "translate: puuttuvien kieliversioiden konekäännös" as translate
     state "cleanup: poistetaan sisältö, jota PTV ei enää palauttanut" as cleanup
@@ -290,7 +292,7 @@ Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data
 | Meta `_ptv_mt` | Konekäännökset kielittäin: kentät, sisäkkäiset tekstit, kielikartat, liitokset ja lähdetekstien tiivisteet |
 | Optio `ptv_settings` | Asetukset |
 | Optiot `ptv_sync_state`, `ptv_last_sync`, `ptv_sync_failing` | Synkronoinnin tila, viimeisin onnistunut ajo, vikatila |
-| Optiot `ptv_labels_<kieli>`, `ptv_codes` | Käännetyt käyttöliittymätekstit, koodistot |
+| Optiot `ptv_labels_<kieli>`, `ptv_codes` | Käännetyt käyttöliittymätekstit, koodistot ja organisaatioiden nimet |
 
 Lisäosan poisto (uninstall) poistaa kaikki yllä olevat.
 

@@ -42,7 +42,7 @@ _Avoid_: id, guid
 ## Lisäosan käsitteet
 
 **Synkronointi**:
-Ajo, joka hakee organisaation julkaistut palvelut, liitokset, asiointikanavat ja pohjakuvaukset PTV:stä paikalliseen kopioon. Joko täysi tai inkrementaalinen.
+Ajo, joka hakee organisaation julkaistut palvelut, liitokset, asiointikanavat ja pohjakuvaukset sekä palveluissa mainittujen organisaatioiden nimet PTV:stä paikalliseen kopioon. Joko täysi tai inkrementaalinen.
 _Avoid_: päivitys, importti
 
 **Täysi synkronointi**:

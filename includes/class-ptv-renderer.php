@@ -360,26 +360,11 @@ final class Ptv_Renderer
 
 	/* ------------------------------------------------------------ helpers */
 
-	/** @var callable|null Returns the API client used for organisation names; tests inject a fake here. */
-	public static $client_factory = null;
-
-	/** Organisation name by content id, fetched once a day per language. */
+	/** Organisation name from the code lists the sync fills; unknown ids give an empty string so the row is left out. */
 	private static function organization_name(string $org_id, string $lang): string
 	{
-		$cache_key = 'ptv_org_' . md5($org_id . $lang);
-		$cached    = get_transient($cache_key);
-		if (is_string($cached)) {
-			return $cached;
-		}
-		$client = self::$client_factory ? (self::$client_factory)() : new Ptv_Api_Client();
-		$org    = $client->get_organization($org_id);
-		$name   = '';
-		if (! is_wp_error($org)) {
-			$v    = Ptv_Lang::pick_version($org['languageVersions'] ?? null, $lang) ?? array();
-			$name = (string) ($v['name'] ?? '');
-		}
-		set_transient($cache_key, $name, DAY_IN_SECONDS);
-		return $name;
+		$name = Ptv_Codes::name('organization', $org_id, $lang);
+		return $name === $org_id ? '' : $name;
 	}
 
 	private static function notice(string $message, string $wrapper_attributes): string

@@ -196,6 +196,8 @@ final class Ptv_Sync
 			'chunk_index'      => 0,
 			'org_index'        => 0,
 			'gd_phase'         => 0,
+			'org_phase'        => 0,
+			'org_ids'          => array(), // content id => true|'done'|'failed'
 			'archive_index'    => 0,
 			'service_ids'      => array(), // content id => post id (all local services after the services step)
 			'changed_services' => array(),
@@ -208,7 +210,7 @@ final class Ptv_Sync
 			'requests'         => 0,
 			'mt_requests'      => 0,
 			'mt_chars'         => 0,
-			'counts'           => array('services' => 0, 'connections' => 0, 'channels' => 0, 'gds' => 0, 'deleted' => 0, 'translated' => 0),
+			'counts'           => array('services' => 0, 'connections' => 0, 'channels' => 0, 'gds' => 0, 'organizations' => 0, 'deleted' => 0, 'translated' => 0),
 			'errors'           => 0,
 			'log'              => array(),
 		);
@@ -330,6 +332,7 @@ final class Ptv_Sync
 					'connections' => self::step_connections($state, $client),
 					'channels'    => self::step_channels($state, $client),
 					'gds'         => self::step_gds($state, $client),
+					'organizations' => self::step_organizations($state, $client),
 					'archived'    => self::step_archived($state, $client),
 					'translate'   => self::step_translate($state, $translator),
 					'cleanup'     => self::step_cleanup($state),
@@ -372,7 +375,7 @@ final class Ptv_Sync
 
 	private static function next_step(array $state, string $step): string
 	{
-		$order = array('services', 'connections', 'channels', 'gds', 'archived', 'translate', 'cleanup', 'done');
+		$order = array('services', 'connections', 'channels', 'gds', 'organizations', 'archived', 'translate', 'cleanup', 'done');
 		$index = array_search($step, $order, true);
 		$next  = $order[$index === false ? count($order) - 1 : $index + 1];
 		// Incremental runs never delete unseen posts; full runs have no archive step.
@@ -391,12 +394,13 @@ final class Ptv_Sync
 		$state['finished_at'] = time();
 		$c                    = $state['counts'];
 		self::log($state, sprintf(
-			'%s sync finished: %d services, %d connections, %d channels, %d general descriptions, %d deleted, %d translated (%d chars, %d DeepL requests), %d errors.',
+			'%s sync finished: %d services, %d connections, %d channels, %d general descriptions, %d organisations, %d deleted, %d translated (%d chars, %d DeepL requests), %d errors.',
 			ucfirst($state['mode']),
 			$c['services'],
 			$c['connections'],
 			$c['channels'],
 			$c['gds'],
+			$c['organizations'] ?? 0,
 			$c['deleted'],
 			$c['translated'],
 			$state['mt_chars'],
@@ -734,6 +738,69 @@ final class Ptv_Sync
 		}
 		$state['gd_ids'][$gd_id] = 'done';
 		return false;
+	}
+
+	/**
+	 * Organisation names for the renderer: the responsible organisation, other
+	 * responsible organisations and producer organisations of every local
+	 * service, stored in the code lists. Full runs refresh every name,
+	 * incremental runs fetch only unknown ones. A failed fetch keeps the old
+	 * name and never aborts the run: names are decoration, not content.
+	 */
+	private static function step_organizations(array &$state, Ptv_Api_Client $client): bool
+	{
+		if ($state['org_phase'] < 1) {
+			foreach ($state['service_ids'] as $post_id) {
+				$service = Ptv_Store::get_data((int) $post_id);
+				foreach ($service ? self::organization_ids_of($service) : array() as $org_id) {
+					if ($state['mode'] === 'full' || ! Ptv_Codes::known('organization', $org_id)) {
+						$state['org_ids'][$org_id] = true;
+					}
+				}
+			}
+			$state['org_phase'] = 1;
+			return false;
+		}
+
+		$pending = array_filter($state['org_ids'], static fn($v) => $v === true);
+		if (! $pending) {
+			self::log($state, sprintf('Organizations: %d names stored.', $state['counts']['organizations']));
+			return true;
+		}
+		$org_id = (string) array_key_first($pending);
+		$result = $client->get_organization($org_id);
+		if (is_wp_error($result)) {
+			$state['org_ids'][$org_id] = 'failed';
+			self::log($state, sprintf('Organization %s not fetched (%s), old name kept.', $org_id, $result->get_error_message()));
+			return false;
+		}
+		$names = array();
+		foreach ((array) ($result['languageVersions'] ?? array()) as $lang => $version) {
+			if (is_array($version) && is_string($version['name'] ?? null) && $version['name'] !== '') {
+				$names[(string) $lang] = $version['name'];
+			}
+		}
+		if ($names) {
+			Ptv_Codes::put('organization', $org_id, $names);
+			$state['counts']['organizations']++;
+		}
+		$state['org_ids'][$org_id] = 'done';
+		return false;
+	}
+
+	/** @return string[] Content ids of every organisation the renderer may name for a service. */
+	private static function organization_ids_of(array $service): array
+	{
+		$ids = array((string) ($service['organizationContentId'] ?? ''));
+		foreach ((array) ($service['otherResponsibleOrganizations'] ?? array()) as $id) {
+			$ids[] = (string) $id;
+		}
+		foreach (array('selfProducedProducers', 'procuredProducers', 'otherProducers') as $group) {
+			foreach ((array) ($service['producers'][$group]['organizations'] ?? array()) as $id) {
+				$ids[] = (string) $id;
+			}
+		}
+		return array_values(array_unique(array_filter($ids)));
 	}
 
 	/**

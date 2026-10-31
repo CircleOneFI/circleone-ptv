@@ -265,42 +265,31 @@ test('renderer: voucher is shown in the charge section', function () {
 	assert_contains('Palveluseteli</span> Seteli käy yksityisillä.', $html);
 });
 
-function organization(string $id, string $name): array
-{
-	return array('contentId' => $id, 'languageVersions' => array('fi' => array('name' => $name)));
-}
-
-test('renderer: organisation names are fetched through the client factory once and then cached', function () {
+test('renderer: organisation names come from the code lists, unknown ones are left out', function () {
 	$f = ptv_fixture();
-	foreach (array_keys($GLOBALS['ptv_test_options']) as $key) {
-		if (str_starts_with($key, '_t_ptv_org_')) {
-			unset($GLOBALS['ptv_test_options'][$key]);
-		}
-	}
 	$svc = $f['service'];
-	$svc['otherResponsibleOrganizations'] = array('org-b');
+	$svc['otherResponsibleOrganizations'] = array('org-b', 'org-unknown');
 	$svc['producers'] = array(
 		'selfProducedProducers' => array('organizations' => array('99999999-9999-9999-9999-999999999999', 'org-a')),
 		'procuredProducers'     => array('organizations' => array(), 'other' => array(array('name' => array('fi' => 'Satakunnan Siivous Oy')))),
 		'otherProducers'        => array('organizations' => array('org-c'), 'other' => array()),
 	);
 	Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
-	$client = new Fake_Api_Client(array(
-		'organization/99999999-9999-9999-9999-999999999999' => organization('99999999-9999-9999-9999-999999999999', 'Säkylän kunta'),
-		'organization/org-b' => organization('org-b', 'Euran kunta'),
-		'organization/org-a' => organization('org-a', 'Porin kaupunki'),
-		'organization/org-c' => organization('org-c', 'Satakunnan hyvinvointialue'),
-	));
-	Ptv_Renderer::$client_factory = static fn() => $client;
+	$GLOBALS['ptv_test_options']['ptv_codes']['organization'] = array(
+		'99999999-9999-9999-9999-999999999999' => array('fi' => 'Säkylän kunta', 'sv' => 'Säkylä kommun'),
+		'org-b' => array('fi' => 'Euran kunta'),
+		'org-a' => array('fi' => 'Porin kaupunki'),
+		'org-c' => array('fi' => 'Satakunnan hyvinvointialue'),
+	);
 	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showOrganization' => true), '');
 	assert_contains('Vastuuorganisaatio</span> Säkylän kunta', $html);
-	assert_contains('Muut vastuuorganisaatiot</span> Euran kunta', $html);
+	assert_contains('Muut vastuuorganisaatiot</span> Euran kunta</div>', $html, 'an organisation without a stored name is left out, not shown as an id');
 	// PTV order: self produced, procured (organisations, then named others), other producers. The responsible organisation is not repeated.
 	assert_contains('Palvelun tuottajat</span> Porin kaupunki, Satakunnan Siivous Oy, Satakunnan hyvinvointialue', $html);
-	assert_same(4, $client->request_count(), 'one request per organisation');
-	Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showOrganization' => true), '');
-	assert_same(4, $client->request_count(), 'names are cached in a transient');
-	Ptv_Renderer::$client_factory = null;
+	$GLOBALS['ptv_test_locale'] = 'sv_SE';
+	$html = Ptv_Renderer::render(array('serviceId' => $svc['contentId'], 'showOrganization' => true), '');
+	$GLOBALS['ptv_test_locale'] = 'fi';
+	assert_contains('Ansvarig organisation</span> Säkylä kommun', $html);
 });
 
 test('renderer: service id and heading level reach the channel accordion', function () {

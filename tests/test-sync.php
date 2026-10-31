@@ -99,3 +99,60 @@ test('sync: a transient general description error keeps the local copy', functio
 	Ptv_Sync::run_to_completion();
 	assert_same(array('gd-1'), Ptv_Store::content_ids(Ptv_Store::CPT_GD));
 });
+
+function organization_response(string $id, array $names): array
+{
+	$versions = array();
+	foreach ($names as $lang => $name) {
+		$versions[$lang] = array('name' => $name);
+	}
+	return array('contentId' => $id, 'languageVersions' => $versions);
+}
+
+test('sync: organisation names of every local service are stored in the code lists', function () {
+	$svc_1 = service('svc-1', 'A', array('otherResponsibleOrganizations' => array('org-2'), 'producers' => array('procuredProducers' => array('organizations' => array('org-3'), 'other' => array()))));
+	$svc_2 = service('svc-2', 'B'); // same main organisation as svc-1
+	$client = sync_setup(array(
+		'service/search'      => page(array($svc_1, $svc_2)),
+		'organization/org-1'  => organization_response('org-1', array('fi' => 'Säkylän kunta', 'sv' => 'Säkylä kommun')),
+		'organization/org-2'  => organization_response('org-2', array('fi' => 'Euran kunta')),
+		'organization/org-3'  => organization_response('org-3', array('fi' => 'Satakunnan hyvinvointialue')),
+	));
+	Ptv_Sync::start('full', false);
+	Ptv_Sync::run_to_completion();
+
+	assert_same('finished', Ptv_Sync::state()['status']);
+	assert_same('Säkylän kunta', Ptv_Codes::name('organization', 'org-1', 'fi'));
+	assert_same('Säkylä kommun', Ptv_Codes::name('organization', 'org-1', 'sv'));
+	assert_same('Euran kunta', Ptv_Codes::name('organization', 'org-2', 'fi'));
+	assert_same('Satakunnan hyvinvointialue', Ptv_Codes::name('organization', 'org-3', 'fi'));
+	$org_calls = array_filter($client->calls, static fn($c) => str_starts_with($c['path'], 'organization/'));
+	assert_same(3, count($org_calls), 'each organisation is fetched once per run');
+});
+
+test('sync: incremental runs fetch only unknown organisations and a failed fetch keeps the old name', function () {
+	$client = sync_setup(array(
+		'service/search'      => page(array(service('svc-1', 'A', array('otherResponsibleOrganizations' => array('org-2'))))),
+		'organization/org-1'  => new WP_Error('ptv_http_503', 'PTV API 503', array('status' => 503)),
+		'organization/org-2'  => organization_response('org-2', array('fi' => 'Euran kunta')),
+	));
+	Ptv_Codes::put('organization', 'org-1', array('fi' => 'Säkylän kunta'));
+	update_option(Ptv_Sync::LAST_SYNC_OPTION, array('started_at' => time() - 3600, 'full_started_at' => time() - 3600));
+
+	Ptv_Sync::start('incremental', false);
+	Ptv_Sync::run_to_completion();
+
+	$state = Ptv_Sync::state();
+	assert_same('finished', $state['status']);
+	assert_same(0, $state['errors'], 'a missing organisation name is not an error');
+	$org_calls = array_values(array_map(static fn($c) => $c['path'], array_filter($client->calls, static fn($c) => str_starts_with($c['path'], 'organization/'))));
+	assert_same(array('organization/org-2'), $org_calls, 'the known organisation is not refetched in an incremental run');
+	assert_same('Säkylän kunta', Ptv_Codes::name('organization', 'org-1', 'fi'));
+	assert_same('Euran kunta', Ptv_Codes::name('organization', 'org-2', 'fi'));
+
+	// A full run refreshes every name; the failed one keeps its old value.
+	Ptv_Sync::start('full', false);
+	Ptv_Sync::run_to_completion();
+	assert_same('finished', Ptv_Sync::state()['status']);
+	assert_same('Säkylän kunta', Ptv_Codes::name('organization', 'org-1', 'fi'), 'old name kept after a failed fetch');
+});
