@@ -47,6 +47,23 @@
 		margin-block: 0.25em;
 	}
 
+	// Grouped contact list: one label, then its values.
+	dl.ptv-contacts {
+		margin: 0.75em 0;
+
+		dt {
+			margin-top: 0.6em;
+		}
+
+		dd {
+			margin: 0.15em 0 0 0;
+		}
+
+		dt + dd {
+			margin-top: 0.15em;
+		}
+	}
+
 	details.ptv-channel--collapsible {
 		// Accent colour of the plus/minus icon and card border; themes can override these.
 		--ptv-accent: #2b6cb0;

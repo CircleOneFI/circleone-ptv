@@ -379,3 +379,18 @@ test('renderer: accordion channels in a group share a name so only one stays ope
 	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId'], 'accordionExclusive' => false), '');
 	assert_not_contains(' name="ptv-', $html);
 });
+
+test('renderer: repeated contact labels are grouped into one label with several values', function () {
+	$f = ptv_fixture();
+	$loc = $f['location'];
+	$loc['location']['streetAddresses'][] = array('streetName' => array('fi' => 'Rantatie'), 'addressDetail' => '268', 'postalCode' => '28100', 'additionalInformation' => array(), 'coordinates' => array());
+	$loc['languageVersions']['fi']['contactEmails'][] = array('email' => 'toinen@pori.fi');
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $loc);
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	assert_same(1, substr_count($html, '>Käyntiosoite</dt>'), 'one visiting address label');
+	assert_same(1, substr_count($html, '>Sähköposti</dt>'), 'one email label');
+	assert_contains('<dt class="ptv-label">Käyntiosoite</dt><dd class="ptv-contact ptv-contact--address"><a href="https://www.google.com/maps/search/?api=1&amp;query=Gallen-Kallelankatu%2012%2C%2028100%20PORI"', $html);
+	assert_contains('</dd><dd class="ptv-contact ptv-contact--address"><a href="https://www.google.com/maps/search/?api=1&amp;query=Rantatie%20268%2C%2028100%20PORI"', $html);
+	assert_contains('<dt class="ptv-label">Sähköposti</dt><dd class="ptv-contact ptv-contact--email"><a href="mailto:kirjasto@pori.fi">kirjasto@pori.fi</a></dd><dd class="ptv-contact ptv-contact--email"><a href="mailto:toinen@pori.fi">toinen@pori.fi</a></dd>', $html);
+	assert_not_contains('<div class="ptv-contact', $html);
+});

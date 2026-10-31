@@ -464,19 +464,24 @@ final class Ptv_Renderer
 			}
 		}
 
+		$rows = array();
 		if ($type === 'ServiceLocation') {
-			$body .= self::addresses_list($channel['location']['streetAddresses'] ?? array(), 'address', $lang);
-			$body .= self::other_addresses_list($channel['location']['otherAddresses'] ?? array(), $lang);
-			$body .= self::foreign_addresses_list($channel['location']['foreignAddresses'] ?? array(), 'address', $lang);
+			$rows = array_merge(
+				$rows,
+				self::addresses_list($channel['location']['streetAddresses'] ?? array(), 'address', $lang),
+				self::other_addresses_list($channel['location']['otherAddresses'] ?? array(), $lang),
+				self::foreign_addresses_list($channel['location']['foreignAddresses'] ?? array(), 'address', $lang)
+			);
 		}
 
 		if ($type === 'PrintableForm') {
 			$body .= self::form_files($cv, $lang);
-			$body .= self::delivery_addresses($channel['deliveryAddresses'] ?? array(), $lang);
+			$rows  = array_merge($rows, self::delivery_addresses($channel['deliveryAddresses'] ?? array(), $lang));
 		}
 
 		// Contacts: connection overrides channel when connection provides any.
-		$body .= self::contacts($channel, $cv, $connection, $xv, $type, $lang);
+		$rows  = array_merge($rows, self::contacts($channel, $cv, $connection, $xv, $type, $lang));
+		$body .= self::contact_list($rows, $lang);
 
 		// Attachments (e-service and printable form).
 		if (! empty($cv['attachmentLinks']) && is_array($cv['attachmentLinks'])) {
@@ -535,7 +540,46 @@ final class Ptv_Renderer
 		return '<div class="' . $class . '"' . $id_attr . '>' . $heading . $body . '</div>';
 	}
 
-	private static function contacts(array $channel, array $cv, array $connection, array $xv, string $type, string $lang): string
+	/**
+	 * One contact row: label key, css kind and the value HTML.
+	 *
+	 * @return array{0:string,1:string,2:string}
+	 */
+	private static function row(string $label_key, string $kind, string $value_html): array
+	{
+		return array($label_key, $kind, $value_html);
+	}
+
+	/**
+	 * Render rows as a definition list where each label appears once and
+	 * its values follow as separate entries, in first-seen order.
+	 *
+	 * @param array<int, array{0:string,1:string,2:string}> $rows
+	 */
+	private static function contact_list(array $rows, string $lang): string
+	{
+		$groups = array();
+		foreach ($rows as [$label_key, $kind, $value]) {
+			if ($value === '') {
+				continue;
+			}
+			$groups[$label_key][] = array($kind, $value);
+		}
+		if (! $groups) {
+			return '';
+		}
+		$out = '<dl class="ptv-contacts">';
+		foreach ($groups as $label_key => $values) {
+			$out .= '<dt class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</dt>';
+			foreach ($values as [$kind, $value]) {
+				$out .= '<dd class="ptv-contact ptv-contact--' . esc_attr($kind) . '">' . $value . '</dd>';
+			}
+		}
+		return $out . '</dl>';
+	}
+
+	/** @return array<int, array{0:string,1:string,2:string}> */
+	private static function contacts(array $channel, array $cv, array $connection, array $xv, string $type, string $lang): array
 	{
 		$conn_has_contacts = ! empty($xv['contactPhoneNumbers']) || ! empty($xv['contactEmails']) || ! empty($xv['contactWebPages']) || ! empty($xv['contactFaxNumbers'])
 			|| ! empty($connection['contactAddresses']['streetAddresses']) || ! empty($connection['contactAddresses']['postOfficeBoxAddresses']);
@@ -554,48 +598,49 @@ final class Ptv_Renderer
 			$postal = $channel['contactAddresses'] ?? array();
 		}
 
-		$rows = '';
-		foreach ($phones as $phone) {
+		$rows = array();
+		foreach (array_merge($phones, $faxes) as $phone) {
 			if (is_array($phone)) {
-				$rows .= self::phone_row($phone, $lang);
-			}
-		}
-		foreach ($faxes as $fax) {
-			if (is_array($fax)) {
-				$rows .= self::phone_row($fax, $lang);
+				$row = self::phone_row($phone, $lang);
+				if ($row) {
+					$rows[] = $row;
+				}
 			}
 		}
 		foreach ($emails as $email) {
 			$address = is_array($email) ? (string) ($email['email'] ?? '') : (string) $email;
 			if ($address !== '' && is_email($address)) {
-				$rows .= '<div class="ptv-contact ptv-contact--email"><span class="ptv-label">' . esc_html(Ptv_Lang::label('email', $lang)) . '</span> <a href="mailto:' . esc_attr($address) . '">' . esc_html($address) . '</a></div>';
+				$rows[] = self::row('email', 'email', '<a href="mailto:' . esc_attr($address) . '">' . esc_html($address) . '</a>');
 			}
 		}
 		// Service locations show their web pages here; e-services and web pages already show their main link.
 		if ($type === 'ServiceLocation' || $type === 'TelephoneService' || $conn_has_contacts) {
 			foreach ($webs as $web) {
 				if (is_array($web) && ! empty($web['url'])) {
-					$rows .= '<div class="ptv-contact ptv-contact--web"><span class="ptv-label">' . esc_html(Ptv_Lang::label('web', $lang)) . '</span> ' . self::link((string) $web['url'], (string) ($web['name'] ?? $web['url'])) . '</div>';
+					$rows[] = self::row('web', 'web', self::link((string) $web['url'], (string) ($web['name'] ?? $web['url'])));
 				}
 			}
 			if ($type === 'TelephoneService' && ! $conn_has_contacts && ! empty($cv['webAddress']['url'])) {
-				$rows .= '<div class="ptv-contact ptv-contact--web"><span class="ptv-label">' . esc_html(Ptv_Lang::label('web', $lang)) . '</span> ' . self::link((string) $cv['webAddress']['url'], (string) ($cv['webAddress']['name'] ?: $cv['webAddress']['url'])) . '</div>';
+				$rows[] = self::row('web', 'web', self::link((string) $cv['webAddress']['url'], (string) ($cv['webAddress']['name'] ?: $cv['webAddress']['url'])));
 			}
 		}
 		if (is_array($postal)) {
-			$rows .= self::addresses_list($postal['streetAddresses'] ?? array(), 'postal_address', $lang);
-			$rows .= self::po_box_list($postal['postOfficeBoxAddresses'] ?? array(), $lang);
-			$rows .= self::foreign_addresses_list($postal['foreignAddresses'] ?? array(), 'postal_address', $lang);
+			$rows = array_merge(
+				$rows,
+				self::addresses_list($postal['streetAddresses'] ?? array(), 'postal_address', $lang),
+				self::po_box_list($postal['postOfficeBoxAddresses'] ?? array(), $lang),
+				self::foreign_addresses_list($postal['foreignAddresses'] ?? array(), 'postal_address', $lang)
+			);
 		}
-
-		return $rows !== '' ? '<div class="ptv-channel__contacts">' . $rows . '</div>' : '';
+		return $rows;
 	}
 
-	private static function phone_row(array $phone, string $lang): string
+	/** @return array{0:string,1:string,2:string}|null */
+	private static function phone_row(array $phone, string $lang): ?array
 	{
 		$number = trim((string) ($phone['number'] ?? ''));
 		if ($number === '') {
-			return '';
+			return null;
 		}
 		$type  = (string) ($phone['type'] ?? 'DomesticPhone');
 		$dial  = trim((string) ($phone['dialCode'] ?? ''));
@@ -622,9 +667,7 @@ final class Ptv_Renderer
 		$tel  = preg_replace('/[^0-9+]/', '', ($dial !== '' ? $dial : '') . $number);
 		$link = $type === 'Fax' ? esc_html($full) : '<a href="tel:' . esc_attr($tel) . '">' . esc_html($full) . '</a>';
 
-		return '<div class="ptv-contact ptv-contact--' . esc_attr(strtolower($label)) . '"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label, $lang)) . '</span> ' . $link
-			. ($extra ? ' <span class="ptv-muted">(' . esc_html(implode(', ', $extra)) . ')</span>' : '')
-			. '</div>';
+		return self::row($label, $label, $link . ($extra ? ' <span class="ptv-muted">(' . esc_html(implode(', ', $extra)) . ')</span>' : ''));
 	}
 
 	/* ------------------------------------------------------------ addresses */
@@ -640,9 +683,10 @@ final class Ptv_Renderer
 		return trim($line1 . ($line2 !== '' ? ', ' . $line2 : ''));
 	}
 
-	private static function addresses_list(array $addresses, string $label_key, string $lang): string
+	/** @return array<int, array{0:string,1:string,2:string}> */
+	private static function addresses_list(array $addresses, string $label_key, string $lang): array
 	{
-		$rows = '';
+		$rows = array();
 		foreach ($addresses as $address) {
 			if (! is_array($address)) {
 				continue;
@@ -652,17 +696,16 @@ final class Ptv_Renderer
 				continue;
 			}
 			$info = Ptv_Lang::pick_text($address['additionalInformation'] ?? null, $lang);
-			$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</span> '
-				. self::link('https://www.google.com/maps/search/?api=1&query=' . rawurlencode($text), $text)
-				. ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : '')
-				. '</div>';
+			$rows[] = self::row($label_key, 'address', self::link('https://www.google.com/maps/search/?api=1&query=' . rawurlencode($text), $text)
+				. ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : ''));
 		}
 		return $rows;
 	}
 
-	private static function other_addresses_list(array $addresses, string $lang): string
+	/** @return array<int, array{0:string,1:string,2:string}> */
+	private static function other_addresses_list(array $addresses, string $lang): array
 	{
-		$rows = '';
+		$rows = array();
 		foreach ($addresses as $address) {
 			if (! is_array($address)) {
 				continue;
@@ -671,30 +714,32 @@ final class Ptv_Renderer
 			$postal = trim((string) ($address['postalCode'] ?? ''));
 			$text   = trim($info . ($postal !== '' ? ', ' . $postal . ' ' . self::post_office($postal, $lang) : ''));
 			if ($text !== '') {
-				$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label('address', $lang)) . '</span> ' . esc_html($text) . '</div>';
+				$rows[] = self::row('address', 'address', esc_html($text));
 			}
 		}
 		return $rows;
 	}
 
-	private static function foreign_addresses_list(array $addresses, string $label_key, string $lang): string
+	/** @return array<int, array{0:string,1:string,2:string}> */
+	private static function foreign_addresses_list(array $addresses, string $label_key, string $lang): array
 	{
-		$rows = '';
+		$rows = array();
 		foreach ($addresses as $address) {
 			if (! is_array($address)) {
 				continue;
 			}
 			$text = Ptv_Lang::pick_text($address['address'] ?? null, $lang);
 			if ($text !== '') {
-				$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label($label_key, $lang)) . '</span> ' . esc_html($text . (! empty($address['countryCode']) ? ', ' . $address['countryCode'] : '')) . '</div>';
+				$rows[] = self::row($label_key, 'address', esc_html($text . (! empty($address['countryCode']) ? ', ' . $address['countryCode'] : '')));
 			}
 		}
 		return $rows;
 	}
 
-	private static function po_box_list(array $addresses, string $lang): string
+	/** @return array<int, array{0:string,1:string,2:string}> */
+	private static function po_box_list(array $addresses, string $lang): array
 	{
-		$rows = '';
+		$rows = array();
 		foreach ($addresses as $address) {
 			if (! is_array($address)) {
 				continue;
@@ -703,15 +748,15 @@ final class Ptv_Renderer
 			$postal = trim((string) ($address['postalCode'] ?? ''));
 			$text   = trim(Ptv_Lang::label('po_box', $lang) . ' ' . $box . ($postal !== '' ? ', ' . $postal . ' ' . self::post_office($postal, $lang) : ''));
 			$info   = Ptv_Lang::pick_text($address['additionalInformation'] ?? null, $lang);
-			$rows  .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label('postal_address', $lang)) . '</span> ' . esc_html($text)
-				. ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : '') . '</div>';
+			$rows[] = self::row('postal_address', 'address', esc_html($text) . ($info !== '' ? ' <span class="ptv-muted">' . esc_html($info) . '</span>' : ''));
 		}
 		return $rows;
 	}
 
-	private static function delivery_addresses(array $addresses, string $lang): string
+	/** @return array<int, array{0:string,1:string,2:string}> */
+	private static function delivery_addresses(array $addresses, string $lang): array
 	{
-		$rows = '';
+		$rows = array();
 		foreach ($addresses as $address) {
 			if (! is_array($address)) {
 				continue;
@@ -726,8 +771,7 @@ final class Ptv_Renderer
 			if ($text === '') {
 				continue;
 			}
-			$rows .= '<div class="ptv-contact ptv-contact--address"><span class="ptv-label">' . esc_html(Ptv_Lang::label('delivery_address', $lang)) . '</span> '
-				. esc_html(($recipient !== '' ? $recipient . ', ' : '') . $text) . '</div>';
+			$rows[] = self::row('delivery_address', 'address', esc_html(($recipient !== '' ? $recipient . ', ' : '') . $text));
 		}
 		return $rows;
 	}
