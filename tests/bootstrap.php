@@ -77,6 +77,35 @@ class Translations
 /* ---- Polylang stub: only what Ptv_Translator::pll_language() needs ---- */
 function PLL() { return (object) array('model' => new class { public function get_language($slug) { return (object) array('slug' => $slug, 'locale' => $slug); } }); }
 
+/* ---- $wpdb double: an in-memory posts table, only what services_used_in_blocks() needs ---- */
+class Ptv_Test_Wpdb
+{
+	public string $posts = 'wp_posts';
+	/** @var array<int, array{0:string,1:string,2:string}> [post_status, post_type, post_content] */
+	public array $rows = array();
+	public function esc_like($text) { return addcslashes((string) $text, '_%\\'); }
+	public function prepare($query, ...$args) { foreach ($args as $arg) { $query = preg_replace('/%s/', "'" . addslashes((string) $arg) . "'", $query, 1); } return $query; }
+	/** Understands: post_status IN (...), post_type NOT IN (...), post_content LIKE '%...%'. */
+	public function get_col($sql)
+	{
+		preg_match("/post_status IN \(([^)]*)\)/", $sql, $s);
+		preg_match("/post_type NOT IN \(([^)]*)\)/", $sql, $t);
+		preg_match("/post_content LIKE '%(.*?)%'/", $sql, $l);
+		$statuses = $s ? str_getcsv(str_replace("'", '"', $s[1])) : null;
+		$not_types = $t ? str_getcsv(str_replace("'", '"', $t[1])) : array();
+		$needle    = $l ? stripcslashes($l[1]) : '';
+		$out = array();
+		foreach ($this->rows as [$status, $type, $content]) {
+			if ($statuses !== null && ! in_array($status, $statuses, true)) { continue; }
+			if (in_array($type, $not_types, true)) { continue; }
+			if ($needle !== '' && ! str_contains($content, $needle)) { continue; }
+			$out[] = $content;
+		}
+		return $out;
+	}
+}
+$GLOBALS['wpdb'] = new Ptv_Test_Wpdb();
+
 class WP_Error
 {
 	public function __construct(private string $code = '', private string $message = '', private $data = null) {}

@@ -53,3 +53,26 @@ test('translator: clear_translations removes one language or all of them', funct
 	assert_same(array(), Ptv_Store::get_mt($pid));
 	assert_same(false, Ptv_Translator::clear_translations($pid, array('uk')), 'nothing left to clear');
 });
+
+test('translator: scope "used" counts blocks in published, private and scheduled posts only, never drafts or pending', function () {
+	global $wpdb;
+	$block = static fn(string $n) => '<!-- wp:ptv/service {"serviceId":"' . str_repeat($n, 8) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 4) . '-' . str_repeat($n, 12) . '"} /-->';
+	$wpdb->rows = array(
+		array('publish', 'page', $block('1')),
+		array('draft',   'page', $block('2')), // a contributor can save this
+		array('pending', 'page', $block('3')), // and submit this for review
+		array('private', 'page', $block('4')),
+		array('future',  'page', $block('5')),
+		array('publish', 'revision', $block('6')),
+		array('trash',   'page', $block('7')),
+		array('publish', 'page', '<!-- wp:paragraph --><p>"serviceId":"88888888-8888-8888-8888-888888888888"</p><!-- /wp:paragraph -->'),
+	);
+	$ids = Ptv_Translator::services_used_in_blocks();
+	$wpdb->rows = array();
+	sort($ids);
+	assert_same(array(
+		'11111111-1111-1111-1111-111111111111',
+		'44444444-4444-4444-4444-444444444444',
+		'55555555-5555-5555-5555-555555555555',
+	), $ids);
+});

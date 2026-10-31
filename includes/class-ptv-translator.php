@@ -199,7 +199,10 @@ class Ptv_Translator
 	}
 
 	/**
-	 * Content ids of services referenced by ptv/service blocks in content.
+	 * Content ids of services referenced by ptv/service blocks in published,
+	 * private and scheduled posts. Drafts and pending posts do not count: a
+	 * contributor can save those, and they would let anyone with an account
+	 * queue the whole catalogue for machine translation.
 	 *
 	 * @return string[]
 	 */
@@ -208,7 +211,7 @@ class Ptv_Translator
 		global $wpdb;
 		$like = '%' . $wpdb->esc_like('wp:ptv/service') . '%';
 		$rows = $wpdb->get_col($wpdb->prepare(
-			"SELECT post_content FROM {$wpdb->posts} WHERE post_status IN ('publish','private','draft','future','pending') AND post_type NOT IN ('revision') AND post_content LIKE %s",
+			"SELECT post_content FROM {$wpdb->posts} WHERE post_status IN ('publish','private','future') AND post_type NOT IN ('revision') AND post_content LIKE %s",
 			$like
 		));
 		$ids = array();
