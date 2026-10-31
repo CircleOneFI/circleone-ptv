@@ -164,7 +164,7 @@ final class Ptv_Admin
 			wp_safe_redirect(add_query_arg('ptv_msg', 'running', $redirect));
 			exit;
 		}
-		$mode = isset($_GET['mode']) && $_GET['mode'] === 'incremental' ? 'incremental' : 'full';
+		$mode = Ptv_Sync_Mode::tryFrom(sanitize_key((string) ($_GET['mode'] ?? ''))) ?? Ptv_Sync_Mode::Full;
 		Ptv_Sync::start($mode, false);
 		// Do as much as possible inside this request, then hand over to cron.
 		if (function_exists('set_time_limit')) {

@@ -39,7 +39,7 @@ class Ptv_Api_Client
 	 *
 	 * @return array|WP_Error Decoded JSON body.
 	 */
-	public function get(string $path, array $query = array())
+	public function get(string $path, array $query = array()): array|WP_Error
 	{
 		if ($this->api_key === '') {
 			return new WP_Error('ptv_no_api_key', 'PTV API key is not configured.');
@@ -100,49 +100,49 @@ class Ptv_Api_Client
 	}
 
 	/** @return array|WP_Error */
-	public function search_services(array $query, int $page)
+	public function search_services(array $query, int $page): array|WP_Error
 	{
 		return $this->get('service/search', array_merge($query, array('page' => $page, 'pageSize' => self::PAGE_SIZE)));
 	}
 
 	/** @return array|WP_Error */
-	public function search_channels(array $query, int $page)
+	public function search_channels(array $query, int $page): array|WP_Error
 	{
 		return $this->get('service-channel/search', array_merge($query, array('page' => $page, 'pageSize' => self::PAGE_SIZE)));
 	}
 
 	/** @return array|WP_Error */
-	public function search_connections(array $service_ids, int $page)
+	public function search_connections(array $service_ids, int $page): array|WP_Error
 	{
 		return $this->get('connection/search', array('serviceContentIds' => $service_ids, 'page' => $page, 'pageSize' => self::PAGE_SIZE));
 	}
 
 	/** @return array|WP_Error */
-	public function get_service(string $id)
+	public function get_service(string $id): array|WP_Error
 	{
 		return $this->get('service/' . $id);
 	}
 
 	/** @return array|WP_Error */
-	public function get_channel(string $id)
+	public function get_channel(string $id): array|WP_Error
 	{
 		return $this->get('service-channel/' . $id);
 	}
 
 	/** @return array|WP_Error */
-	public function get_general_description(string $id)
+	public function get_general_description(string $id): array|WP_Error
 	{
 		return $this->get('general-description/' . $id);
 	}
 
 	/** @return array|WP_Error */
-	public function get_organization(string $id)
+	public function get_organization(string $id): array|WP_Error
 	{
 		return $this->get('organization/' . $id);
 	}
 
 	/** Quick connectivity and key check. @return true|WP_Error */
-	public function ping()
+	public function ping(): true|WP_Error
 	{
 		$result = $this->get('municipality-codes', array('page' => 1, 'pageSize' => 1));
 		return is_wp_error($result) ? $result : true;

@@ -103,7 +103,7 @@ class Ptv_Translator
 	protected int $budget = 0;
 
 	/** @var object|null Polylang Pro machine translation service (anything with get_client()). */
-	protected $service = null;
+	protected ?object $service = null;
 
 	protected ?WP_Error $unavailable = null;
 
@@ -124,7 +124,7 @@ class Ptv_Translator
 	}
 
 	/** @return object|null Service_Interface instance when Polylang Pro MT is enabled. */
-	private static function active_service()
+	private static function active_service(): ?object
 	{
 		if (! function_exists('PLL') || ! class_exists('WP_Syntex\\Polylang_Pro\\Modules\\Machine_Translation\\Factory')) {
 			return null;
@@ -141,7 +141,7 @@ class Ptv_Translator
 	}
 
 	/** DeepL usage: ['character_count' => int, 'character_limit' => int] or WP_Error. */
-	public static function usage()
+	public static function usage(): array|WP_Error
 	{
 		$cached = get_transient(self::USAGE_TRANSIENT);
 		if (is_array($cached)) {
@@ -342,7 +342,7 @@ class Ptv_Translator
 	 *
 	 * @return array{translated:int, skipped:int, chars:int}|WP_Error
 	 */
-	public function translate_entity(string $post_type, int $post_id, ?array $languages = null)
+	public function translate_entity(string $post_type, int $post_id, ?array $languages = null): array|WP_Error
 	{
 		if ($this->unavailable) {
 			return $this->unavailable;
@@ -445,7 +445,7 @@ class Ptv_Translator
 	 *
 	 * @return array{0: array{fields: array, maps: array, hashes: array}, 1: int}|WP_Error [entry, chars sent]
 	 */
-	private function translate_unit(string $type, array $data, array $version, string $source, string $target, array $existing)
+	private function translate_unit(string $type, array $data, array $version, string $source, string $target, array $existing): array|WP_Error
 	{
 		$fields  = (array) ($existing['fields'] ?? array());
 		$maps    = (array) ($existing['maps'] ?? array());
@@ -551,7 +551,7 @@ class Ptv_Translator
 	 * @param string[] $strings
 	 * @return string[]|WP_Error
 	 */
-	public function translate_strings(array $strings, string $source, string $target)
+	public function translate_strings(array $strings, string $source, string $target): array|WP_Error
 	{
 		if ($this->unavailable) {
 			return $this->unavailable;
@@ -597,7 +597,7 @@ class Ptv_Translator
 	 *
 	 * @return true|WP_Error
 	 */
-	public function ensure_labels(string $lang)
+	public function ensure_labels(string $lang): true|WP_Error
 	{
 		if (in_array($lang, Ptv_Lang::BUILTIN_LABEL_LANGUAGES, true)) {
 			return true;
@@ -631,7 +631,7 @@ class Ptv_Translator
 	}
 
 	/** @return PLL_Language|null */
-	protected function pll_language(string $slug)
+	protected function pll_language(string $slug): ?object
 	{
 		$language = PLL()->model->get_language($slug);
 		return $language ?: null;
@@ -669,7 +669,7 @@ class Ptv_Translator
 	}
 
 	/** @return mixed|null */
-	public static function get_path(array $data, array $keys)
+	public static function get_path(array $data, array $keys): mixed
 	{
 		$cursor = $data;
 		foreach ($keys as $key) {

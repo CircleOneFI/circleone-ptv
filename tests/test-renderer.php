@@ -321,3 +321,14 @@ test('renderer: channel group order is configurable', function () {
 	assert_contains('ptv-channels__group--eservice', $html);
 });
 
+
+test('renderer: a channel of a type PTV adds later is left out of the groups', function () {
+	$f = ptv_fixture();
+	$odd = $f['eservice'];
+	$odd['serviceChannelType'] = 'HologramService';
+	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $odd);
+	$html = Ptv_Renderer::render(array('serviceId' => $f['service']['contentId']), '');
+	assert_not_contains('Verkkokirjasto', $html);
+	assert_contains('Pääkirjasto', $html);
+	assert_not_contains('hologram', strtolower($html));
+});

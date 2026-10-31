@@ -11,7 +11,7 @@ test('sync: translation budget is shared by every tick of one run', function () 
 	Fake_Translator::$cost                = 400;
 	Fake_Translator::$requests_per_entity = Ptv_Sync::REQUESTS_PER_TICK; // one entity per cron tick
 
-	Ptv_Sync::start('full');
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
 	for ($tick = 0; $tick < 20 && Ptv_Sync::is_running(); $tick++) {
 		Ptv_Sync::tick();
 	}
@@ -24,7 +24,7 @@ test('sync: translation budget is shared by every tick of one run', function () 
 
 test('sync: a synchronous runner does not also schedule a cron tick', function () {
 	sync_setup(array('service/search' => page(array(service('svc-1')))));
-	Ptv_Sync::start('full', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
 	assert_same(false, wp_next_scheduled(Ptv_Sync::CRON_TICK), 'no tick while the caller runs the sync itself');
 	Ptv_Sync::run_to_completion();
 	assert_same('finished', Ptv_Sync::state()['status']);
@@ -33,7 +33,7 @@ test('sync: a synchronous runner does not also schedule a cron tick', function (
 
 test('sync: a tick does not work while another worker holds the lock', function () {
 	$client = sync_setup(array('service/search' => page(array(service('svc-1')))));
-	Ptv_Sync::start('full');
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
 	update_option(Ptv_Sync::LOCK_OPTION, time()); // another worker is inside work()
 	Ptv_Sync::tick();
 	assert_same('services', Ptv_Sync::state()['step'], 'state untouched');
@@ -43,7 +43,7 @@ test('sync: a tick does not work while another worker holds the lock', function 
 
 test('sync: a stale lock is taken over', function () {
 	$client = sync_setup(array('service/search' => page(array(service('svc-1')))));
-	Ptv_Sync::start('full');
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
 	update_option(Ptv_Sync::LOCK_OPTION, time() - 2 * Ptv_Sync::LOCK_TIMEOUT);
 	Ptv_Sync::run_to_completion();
 	assert_same('finished', Ptv_Sync::state()['status']);
@@ -52,7 +52,7 @@ test('sync: a stale lock is taken over', function () {
 
 test('sync: a cancelled run is not resumed by a late tick', function () {
 	sync_setup(array('service/search' => page(array(service('svc-1')))));
-	Ptv_Sync::start('full');
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
 	Ptv_Sync::cancel();
 	Ptv_Sync::tick();
 	assert_same('cancelled', Ptv_Sync::state()['status']);
@@ -68,7 +68,7 @@ test('sync: a transient channel fetch error does not delete the local channel in
 	// ch-1 exists locally from an earlier run.
 	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, channel('ch-1', 'Vanha kopio'), 'earlier-run');
 
-	Ptv_Sync::start('full', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
 	Ptv_Sync::run_to_completion();
 
 	$state = Ptv_Sync::state();
@@ -84,7 +84,7 @@ test('sync: a channel the API reports as not found is deleted in cleanup', funct
 		'service-channel/ch-1'  => new WP_Error('ptv_not_found', 'Not found', array('status' => 404)),
 	));
 	Ptv_Store::put(Ptv_Store::CPT_CHANNEL, channel('ch-1'), 'earlier-run');
-	Ptv_Sync::start('full', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
 	Ptv_Sync::run_to_completion();
 	assert_same(array(), Ptv_Store::content_ids(Ptv_Store::CPT_CHANNEL));
 });
@@ -95,7 +95,7 @@ test('sync: a transient general description error keeps the local copy', functio
 		'general-description/gd-1'  => new WP_Error('ptv_http_503', 'PTV API 503', array('status' => 503)),
 	));
 	Ptv_Store::put(Ptv_Store::CPT_GD, array('contentId' => 'gd-1', 'languageVersions' => array('fi' => array('name' => 'Pohja'))), 'earlier-run');
-	Ptv_Sync::start('full', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
 	Ptv_Sync::run_to_completion();
 	assert_same(array('gd-1'), Ptv_Store::content_ids(Ptv_Store::CPT_GD));
 });
@@ -118,7 +118,7 @@ test('sync: organisation names of every local service are stored in the code lis
 		'organization/org-2'  => organization_response('org-2', array('fi' => 'Euran kunta')),
 		'organization/org-3'  => organization_response('org-3', array('fi' => 'Satakunnan hyvinvointialue')),
 	));
-	Ptv_Sync::start('full', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
 	Ptv_Sync::run_to_completion();
 
 	assert_same('finished', Ptv_Sync::state()['status']);
@@ -139,7 +139,7 @@ test('sync: incremental runs fetch only unknown organisations and a failed fetch
 	Ptv_Codes::put('organization', 'org-1', array('fi' => 'Säkylän kunta'));
 	update_option(Ptv_Sync::LAST_SYNC_OPTION, array('started_at' => time() - 3600, 'full_started_at' => time() - 3600));
 
-	Ptv_Sync::start('incremental', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Incremental, false);
 	Ptv_Sync::run_to_completion();
 
 	$state = Ptv_Sync::state();
@@ -151,8 +151,25 @@ test('sync: incremental runs fetch only unknown organisations and a failed fetch
 	assert_same('Euran kunta', Ptv_Codes::name('organization', 'org-2', 'fi'));
 
 	// A full run refreshes every name; the failed one keeps its old value.
-	Ptv_Sync::start('full', false);
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
 	Ptv_Sync::run_to_completion();
 	assert_same('finished', Ptv_Sync::state()['status']);
 	assert_same('Säkylän kunta', Ptv_Codes::name('organization', 'org-1', 'fi'), 'old name kept after a failed fetch');
+});
+
+test('sync: steps follow the run order, full runs skip the archive step and incremental runs skip cleanup', function () {
+	$full = Ptv_Sync_Mode::Full;
+	$inc  = Ptv_Sync_Mode::Incremental;
+	assert_same(Ptv_Sync_Step::Connections, Ptv_Sync_Step::Services->next($full));
+	assert_same(Ptv_Sync_Step::Channels, Ptv_Sync_Step::Connections->next($inc));
+	assert_same(Ptv_Sync_Step::Gds, Ptv_Sync_Step::Channels->next($full));
+	assert_same(Ptv_Sync_Step::Organizations, Ptv_Sync_Step::Gds->next($full));
+	assert_same(Ptv_Sync_Step::Translate, Ptv_Sync_Step::Organizations->next($full), 'full runs have nothing to archive');
+	assert_same(Ptv_Sync_Step::Archived, Ptv_Sync_Step::Organizations->next($inc));
+	assert_same(Ptv_Sync_Step::Translate, Ptv_Sync_Step::Archived->next($inc));
+	assert_same(Ptv_Sync_Step::Cleanup, Ptv_Sync_Step::Translate->next($full));
+	assert_same(Ptv_Sync_Step::Done, Ptv_Sync_Step::Translate->next($inc), 'incremental runs never delete unseen posts');
+	assert_same(Ptv_Sync_Step::Done, Ptv_Sync_Step::Cleanup->next($full));
+	assert_same(Ptv_Sync_Step::Done, Ptv_Sync_Step::Done->next($full));
+	assert_same('services', Ptv_Sync_Step::Services->value, 'the state option keeps the step as its string value');
 });

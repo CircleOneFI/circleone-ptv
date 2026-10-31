@@ -19,9 +19,6 @@ if (! defined('ABSPATH')) {
 
 final class Ptv_Renderer
 {
-	/** Default group order: short channels first, service locations (often dozens) last. */
-	public const CHANNEL_ORDER = array('EService', 'WebPage', 'TelephoneService', 'PrintableForm', 'ServiceLocation');
-
 	public static function default_attributes(): array
 	{
 		return array(
@@ -35,8 +32,8 @@ final class Ptv_Renderer
 			'showCharge'           => true,
 			'showLegislation'      => false,
 			'showChannels'         => true,
-			'channelTypes'         => self::CHANNEL_ORDER,
-			'channelTypeOrder'     => self::CHANNEL_ORDER,
+			'channelTypes'         => Ptv_Channel_Type::values(),
+			'channelTypeOrder'     => Ptv_Channel_Type::values(),
 			'showOrganization'     => false,
 			'showArea'             => true,
 			'showUpdatedAt'        => true,
@@ -314,12 +311,8 @@ final class Ptv_Renderer
 	private static function channels_section(array $connections, array $atts, string $lang, int $h): string
 	{
 		$allowed = (array) $atts['channelTypes'];
-		// Configured order first, then any type the configuration left out, in default order.
-		$order   = array_values(array_unique(array_merge(
-			array_intersect((array) $atts['channelTypeOrder'], self::CHANNEL_ORDER),
-			self::CHANNEL_ORDER
-		)));
-		$groups  = array_fill_keys($order, array());
+		$order   = Ptv_Channel_Type::ordered((array) $atts['channelTypeOrder']);
+		$groups  = array_fill_keys(array_column($order, 'value'), array());
 
 		foreach ($connections as $connection) {
 			if (! is_array($connection) || empty($connection['serviceChannelContentId'])) {
@@ -330,21 +323,22 @@ final class Ptv_Renderer
 				continue;
 			}
 			$channel = Ptv_Translator::apply($entity['data'], $entity['mt']);
-			$type    = (string) ($channel['serviceChannelType'] ?? '');
-			if (! isset($groups[$type]) || ! in_array($type, $allowed, true)) {
+			$type    = Ptv_Channel_Type::tryFrom((string) ($channel['serviceChannelType'] ?? ''));
+			if (! $type || ! in_array($type->value, $allowed, true)) {
 				continue;
 			}
-			$groups[$type][] = array('channel' => $channel, 'connection' => $connection, 'mt' => $entity['mt']);
+			$groups[$type->value][] = array('channel' => $channel, 'connection' => $connection, 'mt' => $entity['mt']);
 		}
 
 		$out = '';
-		foreach ($groups as $type => $entries) {
+		foreach ($order as $type) {
+			$entries = $groups[$type->value];
 			if (! $entries) {
 				continue;
 			}
 			usort($entries, static fn($a, $b) => strcasecmp(Ptv_Channel_Renderer::name($a['channel'], $lang, $a['mt']), Ptv_Channel_Renderer::name($b['channel'], $lang, $b['mt'])));
-			$out .= '<div class="ptv-channels__group ptv-channels__group--' . esc_attr(strtolower($type)) . '">';
-			$out .= sprintf('<h%1$d class="ptv-channels__type">%2$s</h%1$d>', min(6, $h + 1), esc_html(Ptv_Lang::label('channel_' . $type, $lang)));
+			$out .= '<div class="ptv-channels__group ptv-channels__group--' . esc_attr($type->css()) . '">';
+			$out .= sprintf('<h%1$d class="ptv-channels__type">%2$s</h%1$d>', min(6, $h + 1), esc_html(Ptv_Lang::label($type->label_key(), $lang)));
 			foreach ($entries as $entry) {
 				$out .= Ptv_Channel_Renderer::render($entry['channel'], $entry['connection'], $lang, $atts, min(6, $h + 2), $entry['mt']);
 			}

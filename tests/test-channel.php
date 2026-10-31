@@ -145,3 +145,11 @@ test('channel: alternative name is used when PTV marks it primary, summary or de
 	assert_contains('<div class="ptv-channel__description"><p>Kirjasto <strong>keskustassa</strong>.</p></div>', $html);
 	assert_not_contains('ptv-channel__summary">', $html, 'description replaces the summary');
 });
+
+test('channel: a type PTV adds later still renders as a plain card', function () {
+	$odd = eservice_channel();
+	$odd['serviceChannelType'] = 'HologramService';
+	$html = Ptv_Channel_Renderer::render($odd, array(), 'fi');
+	assert_contains('<div class="ptv-channel ptv-channel--hologramservice" data-ptv-channel="44444444-4444-4444-4444-444444444444"><h4 class="ptv-channel__name">Verkkokirjasto</h4>', $html);
+	assert_not_contains('ptv-channel__action', $html, 'no primary action for an unknown type');
+});

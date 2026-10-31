@@ -12,6 +12,8 @@ if (! defined('WP_UNINSTALL_PLUGIN')) {
 
 require_once __DIR__ . '/includes/class-ptv-settings.php';
 require_once __DIR__ . '/includes/class-ptv-store.php';
+require_once __DIR__ . '/includes/enum-ptv-sync-mode.php';
+require_once __DIR__ . '/includes/enum-ptv-sync-step.php';
 require_once __DIR__ . '/includes/class-ptv-sync.php';
 
 Ptv_Sync::deactivate();

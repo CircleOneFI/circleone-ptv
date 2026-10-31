@@ -48,7 +48,8 @@ final class Ptv_Channel_Renderer
 	public static function render(array $channel, array $connection, string $lang, array $options = array(), int $h = 4, array $mt = array()): string
 	{
 		$atts = $options + self::DEFAULTS;
-		$type = (string) ($channel['serviceChannelType'] ?? '');
+		$raw  = (string) ($channel['serviceChannelType'] ?? '');
+		$type = Ptv_Channel_Type::tryFrom($raw);
 		$cv   = Ptv_Lang::pick_version($channel['languageVersions'] ?? null, $lang, $mt) ?? array();
 		$xv   = Ptv_Lang::pick_version($connection['languageVersions'] ?? null, $lang) ?? array();
 		$name = self::name($channel, $lang, $mt);
@@ -57,7 +58,7 @@ final class Ptv_Channel_Renderer
 
 		// Requirements and accessibility of electronic channels, languages of every channel.
 		$chmeta = '';
-		if ($type === 'EService') {
+		if ($type === Ptv_Channel_Type::EService) {
 			if (($channel['electronicIdentification'] ?? '') === 'Required') {
 				$chmeta .= '<li>' . esc_html(Ptv_Lang::label('identification_required', $lang)) . '</li>';
 			}
@@ -87,16 +88,16 @@ final class Ptv_Channel_Renderer
 		}
 
 		// Primary action per channel type.
-		if ($type === 'EService' || $type === 'WebPage') {
+		if ($type === Ptv_Channel_Type::EService || $type === Ptv_Channel_Type::WebPage) {
 			$url = $cv['webAddress']['url'] ?? '';
 			if ($url) {
-				$label = $type === 'EService' ? 'go_to_eservice' : 'go_to_webpage';
+				$label = $type === Ptv_Channel_Type::EService ? 'go_to_eservice' : 'go_to_webpage';
 				$body .= '<p class="ptv-channel__action">' . Ptv_Html::link((string) $url, Ptv_Lang::label($label, $lang), 'ptv-button') . '</p>';
 			}
 		}
 
 		$rows = array();
-		if ($type === 'ServiceLocation') {
+		if ($type === Ptv_Channel_Type::ServiceLocation) {
 			$rows = array_merge(
 				$rows,
 				self::addresses_list($channel['location']['streetAddresses'] ?? array(), 'address', $lang),
@@ -105,7 +106,7 @@ final class Ptv_Channel_Renderer
 			);
 		}
 
-		if ($type === 'PrintableForm') {
+		if ($type === Ptv_Channel_Type::PrintableForm) {
 			$body .= self::form_files($cv, $lang);
 			$rows  = array_merge($rows, self::delivery_addresses($channel['deliveryAddresses'] ?? array(), $lang));
 		}
@@ -160,13 +161,14 @@ final class Ptv_Channel_Renderer
 
 		$heading = sprintf('<h%1$d class="ptv-channel__name">%2$s</h%1$d>', $h, esc_html($name));
 		$id_attr = ' data-ptv-channel="' . esc_attr((string) ($channel['contentId'] ?? '')) . '"';
-		$class   = 'ptv-channel ptv-channel--' . esc_attr(strtolower($type));
+		$slug    = $type ? $type->css() : strtolower($raw);
+		$class   = 'ptv-channel ptv-channel--' . esc_attr($slug);
 
 		// Native accordion: details/summary needs no JavaScript and stays accessible.
-		if (in_array($type, (array) $atts['accordionChannelTypes'], true)) {
+		if ($type && in_array($type->value, (array) $atts['accordionChannelTypes'], true)) {
 			// Same name within a group: the browser keeps only one open (details name attribute, no JS).
 			$name_attr = ! empty($atts['accordionExclusive'])
-				? ' name="' . esc_attr('ptv-' . (string) ($atts['serviceId'] ?? '') . '-' . strtolower($type)) . '"'
+				? ' name="' . esc_attr('ptv-' . (string) ($atts['serviceId'] ?? '') . '-' . $slug) . '"'
 				: '';
 			return '<details class="' . $class . ' ptv-channel--collapsible"' . $name_attr . $id_attr . '>'
 				. '<summary class="ptv-channel__summary-toggle">' . $heading . '</summary>'
@@ -224,7 +226,7 @@ final class Ptv_Channel_Renderer
 	}
 
 	/** @return array<int, array{0:string,1:string,2:string}> */
-	private static function contacts(array $channel, array $cv, array $connection, array $xv, string $type, string $lang): array
+	private static function contacts(array $channel, array $cv, array $connection, array $xv, ?Ptv_Channel_Type $type, string $lang): array
 	{
 		$conn_has_contacts = ! empty($xv['contactPhoneNumbers']) || ! empty($xv['contactEmails']) || ! empty($xv['contactWebPages']) || ! empty($xv['contactFaxNumbers'])
 			|| ! empty($connection['contactAddresses']['streetAddresses']) || ! empty($connection['contactAddresses']['postOfficeBoxAddresses']);
@@ -259,13 +261,13 @@ final class Ptv_Channel_Renderer
 			}
 		}
 		// Service locations show their web pages here; e-services and web pages already show their main link.
-		if ($type === 'ServiceLocation' || $type === 'TelephoneService' || $conn_has_contacts) {
+		if ($type === Ptv_Channel_Type::ServiceLocation || $type === Ptv_Channel_Type::TelephoneService || $conn_has_contacts) {
 			foreach ($webs as $web) {
 				if (is_array($web) && ! empty($web['url'])) {
 					$rows[] = self::row('web', 'web', Ptv_Html::link((string) $web['url'], (string) ($web['name'] ?? $web['url'])));
 				}
 			}
-			if ($type === 'TelephoneService' && ! $conn_has_contacts && ! empty($cv['webAddress']['url'])) {
+			if ($type === Ptv_Channel_Type::TelephoneService && ! $conn_has_contacts && ! empty($cv['webAddress']['url'])) {
 				$rows[] = self::row('web', 'web', Ptv_Html::link((string) $cv['webAddress']['url'], (string) ($cv['webAddress']['name'] ?: $cv['webAddress']['url'])));
 			}
 		}

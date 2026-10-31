@@ -60,7 +60,7 @@ Keskeiset käsitteet (tarkemmin tiedostossa [GLOSSARY.md](GLOSSARY.md)):
 | Vaatimus | Versio tai huomio |
 |---|---|
 | WordPress | 6.7 tai uudempi |
-| PHP | 8.1 tai uudempi |
+| PHP | 8.4 tai uudempi |
 | PTV API-avain | Ympäristökohtainen, voimassa vuoden. Tilataan PTV:n itsepalvelusta. |
 | Polylang Pro | Valinnainen. Tarvitaan monikielisyyteen ja konekäännökseen (versio 3.6 tai uudempi, DeepL-avain Polylangin asetuksissa). |
 | WP-Cron | Oletuksena käytössä. Seravolla toimii sellaisenaan. |
@@ -322,6 +322,9 @@ wp-ptv-blocks.php          lisäosan käynnistys ja lohkojen rekisteröinti
 includes/
   class-ptv-api-client.php rajapintakutsut
   class-ptv-sync.php       synkronoinnin tilakone
+  enum-ptv-sync-step.php   synkronoinnin vaiheet ja niiden järjestys
+  enum-ptv-sync-mode.php   täysi tai inkrementaalinen ajo
+  enum-ptv-channel-type.php  asiointikanavien tyypit ja oletusjärjestys
   class-ptv-store.php      paikallinen kopio (sisältötyypit ja meta)
   class-ptv-translator.php konekäännös Polylang Pron kautta
   class-ptv-renderer.php   palvelun renderöinti HTML:ksi

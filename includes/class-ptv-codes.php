@@ -111,7 +111,7 @@ final class Ptv_Codes
 	 *
 	 * @return array<string, int>|WP_Error
 	 */
-	public static function fetch_all(Ptv_Api_Client $client)
+	public static function fetch_all(Ptv_Api_Client $client): array|WP_Error
 	{
 		$counts = array();
 		foreach (self::LISTS as $list => $path) {

@@ -45,18 +45,18 @@ final class Ptv_Sync
 	/** Seconds to wait before retrying a failed API call. Tests set this to 0. */
 	public static int $retry_delay = 2;
 
-	/** @var callable|null Returns a Ptv_Api_Client. Tests inject a fake. */
-	public static $client_factory = null;
+	/** Returns a Ptv_Api_Client. Tests inject a fake. */
+	public static ?Closure $client_factory = null;
 
-	/** @var callable|null Returns a Ptv_Translator for a budget. Tests inject a fake. */
-	public static $translator_factory = null;
+	/** Returns a Ptv_Translator for a budget. Tests inject a fake. */
+	public static ?Closure $translator_factory = null;
 
 	private static function make_client(): Ptv_Api_Client
 	{
 		return self::$client_factory ? (self::$client_factory)() : new Ptv_Api_Client();
 	}
 
-	private static function make_translator(?int $budget)
+	private static function make_translator(?int $budget): Ptv_Translator
 	{
 		return self::$translator_factory ? (self::$translator_factory)($budget) : new Ptv_Translator($budget);
 	}
@@ -140,14 +140,14 @@ final class Ptv_Sync
 	public static function start_from_cron(): void
 	{
 		if (Ptv_Settings::get('sync_enabled')) {
-			self::start('incremental');
+			self::start(Ptv_Sync_Mode::Incremental);
 		}
 	}
 
 	public static function start_full_from_cron(): void
 	{
 		if (Ptv_Settings::get('sync_enabled')) {
-			self::start('full');
+			self::start(Ptv_Sync_Mode::Full);
 		}
 	}
 
@@ -160,7 +160,7 @@ final class Ptv_Sync
 	 *                       the sync themselves (CLI, admin button) pass false so
 	 *                       cron does not become a second worker on the same run.
 	 */
-	public static function start(string $mode = 'full', bool $schedule = true): bool
+	public static function start(Ptv_Sync_Mode $mode = Ptv_Sync_Mode::Full, bool $schedule = true): bool
 	{
 		if (self::is_running() && (time() - (int) (self::state()['updated_at'] ?? 0)) < 2 * HOUR_IN_SECONDS) {
 			return false;
@@ -174,20 +174,20 @@ final class Ptv_Sync
 		}
 
 		$last = self::last_sync();
-		if ($mode === 'incremental' && empty($last['full_started_at'])) {
-			$mode = 'full';
+		if ($mode === Ptv_Sync_Mode::Incremental && empty($last['full_started_at'])) {
+			$mode = Ptv_Sync_Mode::Full;
 		}
 		$since = '';
-		if ($mode === 'incremental') {
+		if ($mode === Ptv_Sync_Mode::Incremental) {
 			$since = gmdate('Y-m-d\TH:i:s\Z', (int) $last['started_at'] - self::SINCE_SLACK);
 		}
 
 		$state = array(
 			'status'           => 'running',
-			'mode'             => $mode,
+			'mode'             => $mode->value,
 			'since'            => $since,
 			'run'              => wp_date('YmdHis') . '-' . wp_generate_password(6, false),
-			'step'             => 'services',
+			'step'             => Ptv_Sync_Step::Services->value,
 			'started_at'       => time(),
 			'updated_at'       => time(),
 			'finished_at'      => 0,
@@ -214,7 +214,7 @@ final class Ptv_Sync
 			'errors'           => 0,
 			'log'              => array(),
 		);
-		self::log($state, sprintf('%s sync started (run %s, %s%s).', ucfirst($mode), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : ''));
+		self::log($state, sprintf('%s sync started (run %s, %s%s).', ucfirst($mode->value), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : ''));
 		self::save_state($state);
 		if ($schedule) {
 			self::schedule_tick();
@@ -305,6 +305,7 @@ final class Ptv_Sync
 		}
 		$client     = self::make_client();
 		$translator = null;
+		$mode       = self::mode($state);
 
 		try {
 			while (($state['status'] ?? '') === 'running') {
@@ -312,40 +313,34 @@ final class Ptv_Sync
 				if ($used >= $max_requests) {
 					break;
 				}
-				$step = $state['step'];
-				if ($step === 'translate' && ! $translator) {
+				$step = Ptv_Sync_Step::from((string) $state['step']);
+				if ($step === Ptv_Sync_Step::Translate && ! $translator) {
 					// The character budget is per run, not per translator instance: each
 					// tick gets what is left after the characters already spent this run.
 					$remaining  = self::remaining_budget($state);
 					$translator = $remaining === 0 ? null : self::make_translator($remaining);
 					if ($translator === null) {
 						self::log($state, 'Translate: budget exhausted for this run.');
-						$state['step'] = self::next_step($state, 'translate');
-						if ($state['step'] === 'done') {
-							self::finish($state);
-						}
+						self::advance($state, $step->next($mode));
 						continue;
 					}
 				}
 				$done = match ($step) {
-					'services'    => self::step_services($state, $client),
-					'connections' => self::step_connections($state, $client),
-					'channels'    => self::step_channels($state, $client),
-					'gds'         => self::step_gds($state, $client),
-					'organizations' => self::step_organizations($state, $client),
-					'archived'    => self::step_archived($state, $client),
-					'translate'   => self::step_translate($state, $translator),
-					'cleanup'     => self::step_cleanup($state),
-					default       => true,
+					Ptv_Sync_Step::Services      => self::step_services($state, $client),
+					Ptv_Sync_Step::Connections   => self::step_connections($state, $client),
+					Ptv_Sync_Step::Channels      => self::step_channels($state, $client),
+					Ptv_Sync_Step::Gds           => self::step_gds($state, $client),
+					Ptv_Sync_Step::Organizations => self::step_organizations($state, $client),
+					Ptv_Sync_Step::Archived      => self::step_archived($state, $client),
+					Ptv_Sync_Step::Translate     => self::step_translate($state, $translator),
+					Ptv_Sync_Step::Cleanup       => self::step_cleanup($state),
+					Ptv_Sync_Step::Done          => true,
 				};
 				if ($done) {
 					if ($translator) {
 						$state['mt_chars'] += $translator->take_chars();
 					}
-					$state['step'] = self::next_step($state, $step);
-					if ($state['step'] === 'done') {
-						self::finish($state);
-					}
+					self::advance($state, $step->next($mode));
 				}
 			}
 		} catch (Throwable $e) {
@@ -373,19 +368,18 @@ final class Ptv_Sync
 		return max(0, $budget - (int) ($state['mt_chars'] ?? 0));
 	}
 
-	private static function next_step(array $state, string $step): string
+	private static function mode(array $state): Ptv_Sync_Mode
 	{
-		$order = array('services', 'connections', 'channels', 'gds', 'organizations', 'archived', 'translate', 'cleanup', 'done');
-		$index = array_search($step, $order, true);
-		$next  = $order[$index === false ? count($order) - 1 : $index + 1];
-		// Incremental runs never delete unseen posts; full runs have no archive step.
-		if ($next === 'cleanup' && $state['mode'] === 'incremental') {
-			return 'done';
+		return Ptv_Sync_Mode::from((string) ($state['mode'] ?? Ptv_Sync_Mode::Full->value));
+	}
+
+	/** Move the run to its next step, finishing it when nothing is left. */
+	private static function advance(array &$state, Ptv_Sync_Step $next): void
+	{
+		$state['step'] = $next->value;
+		if ($next === Ptv_Sync_Step::Done) {
+			self::finish($state);
 		}
-		if ($next === 'archived' && $state['mode'] === 'full') {
-			return 'translate';
-		}
-		return $next;
 	}
 
 	private static function finish(array &$state): void
@@ -420,7 +414,7 @@ final class Ptv_Sync
 		$last['started_at']  = $state['started_at'];
 		$last['finished_at'] = $state['finished_at'];
 		$last['counts']      = $c;
-		if ($state['mode'] === 'full') {
+		if (self::mode($state) === Ptv_Sync_Mode::Full) {
 			$last['full_started_at'] = $state['started_at'];
 		}
 		update_option(self::LAST_SYNC_OPTION, $last, false);
@@ -516,7 +510,7 @@ final class Ptv_Sync
 	{
 		$queries = self::service_queries($state['since']);
 		if (! isset($queries[$state['query_index']])) {
-			if ($state['mode'] === 'incremental') {
+			if (self::mode($state) === Ptv_Sync_Mode::Incremental) {
 				// Connections and translations cover every local service, not only changed ones.
 				foreach (Ptv_Store::all_ids(Ptv_Store::CPT_SERVICE) as $post_id) {
 					$cid = (string) get_post_meta($post_id, Ptv_Store::META_CONTENT_ID, true);
@@ -525,7 +519,7 @@ final class Ptv_Sync
 					}
 				}
 			}
-			self::log($state, sprintf('Services: %d %s.', count($state['changed_services']), $state['mode'] === 'incremental' ? 'changed' : 'found'));
+			self::log($state, sprintf('Services: %d %s.', count($state['changed_services']), self::mode($state) === Ptv_Sync_Mode::Incremental ? 'changed' : 'found'));
 			$state['page']        = 1;
 			$state['chunk_index'] = 0;
 			return true;
@@ -640,7 +634,7 @@ final class Ptv_Sync
 			return true;
 		}
 		$channel_id = (string) array_key_first($missing);
-		if ($state['mode'] === 'incremental') {
+		if (self::mode($state) === Ptv_Sync_Mode::Incremental) {
 			$post_id = Ptv_Store::find_post_id(Ptv_Store::CPT_CHANNEL, $channel_id);
 			if ($post_id) {
 				Ptv_Store::touch($post_id, $state['run']);
@@ -687,7 +681,7 @@ final class Ptv_Sync
 
 	private static function step_gds(array &$state, Ptv_Api_Client $client): bool
 	{
-		if ($state['mode'] === 'incremental' && $state['gd_phase'] < 1) {
+		if (self::mode($state) === Ptv_Sync_Mode::Incremental && $state['gd_phase'] < 1) {
 			// Changed general descriptions that we hold locally.
 			$result = $client->get('general-description/search', array('publishedAtOrAfter' => $state['since'], 'page' => $state['page'], 'pageSize' => Ptv_Api_Client::PAGE_SIZE));
 			if (is_wp_error($result)) {
@@ -715,7 +709,7 @@ final class Ptv_Sync
 			return true;
 		}
 		$gd_id = (string) array_key_first($pending);
-		if ($state['mode'] === 'incremental') {
+		if (self::mode($state) === Ptv_Sync_Mode::Incremental) {
 			$post_id = Ptv_Store::find_post_id(Ptv_Store::CPT_GD, $gd_id);
 			if ($post_id) {
 				Ptv_Store::touch($post_id, $state['run']);
@@ -753,7 +747,7 @@ final class Ptv_Sync
 			foreach ($state['service_ids'] as $post_id) {
 				$service = Ptv_Store::get_data((int) $post_id);
 				foreach ($service ? self::organization_ids_of($service) : array() as $org_id) {
-					if ($state['mode'] === 'full' || ! Ptv_Codes::known('organization', $org_id)) {
+					if (self::mode($state) === Ptv_Sync_Mode::Full || ! Ptv_Codes::known('organization', $org_id)) {
 						$state['org_ids'][$org_id] = true;
 					}
 				}

@@ -24,7 +24,7 @@ final class Fake_Api_Client extends Ptv_Api_Client
 		return $this->count;
 	}
 
-	public function get(string $path, array $query = array())
+	public function get(string $path, array $query = array()): array|WP_Error
 	{
 		$this->count++;
 		$this->calls[] = array('path' => $path, 'query' => $query);
@@ -39,14 +39,14 @@ final class Fake_Api_Client extends Ptv_Api_Client
 		return $response;
 	}
 
-	public function search_services(array $query, int $page) { return $this->get('service/search', $query + array('page' => $page)); }
-	public function search_channels(array $query, int $page) { return $this->get('service-channel/search', $query + array('page' => $page)); }
-	public function search_connections(array $ids, int $page) { return $this->get('connection/search', array('serviceContentIds' => $ids, 'page' => $page)); }
-	public function get_service(string $id) { return $this->get('service/' . $id); }
-	public function get_channel(string $id) { return $this->get('service-channel/' . $id); }
-	public function get_general_description(string $id) { return $this->get('general-description/' . $id); }
-	public function get_organization(string $id) { return $this->get('organization/' . $id); }
-	public function ping() { return true; }
+	public function search_services(array $query, int $page): array|WP_Error { return $this->get('service/search', $query + array('page' => $page)); }
+	public function search_channels(array $query, int $page): array|WP_Error { return $this->get('service-channel/search', $query + array('page' => $page)); }
+	public function search_connections(array $ids, int $page): array|WP_Error { return $this->get('connection/search', array('serviceContentIds' => $ids, 'page' => $page)); }
+	public function get_service(string $id): array|WP_Error { return $this->get('service/' . $id); }
+	public function get_channel(string $id): array|WP_Error { return $this->get('service-channel/' . $id); }
+	public function get_general_description(string $id): array|WP_Error { return $this->get('general-description/' . $id); }
+	public function get_organization(string $id): array|WP_Error { return $this->get('organization/' . $id); }
+	public function ping(): true|WP_Error { return true; }
 }
 
 /** One page of items in the API's paginated shape. */
@@ -112,9 +112,9 @@ final class Fake_Translator extends Ptv_Translator
 	public function take_chars(): int { $c = $this->used - $this->taken; $this->taken = $this->used; return $c; }
 	public function requests(): int { return $this->reqs; }
 	public function take_requests(): int { $n = $this->reqs - $this->reqs_taken; $this->reqs_taken = $this->reqs; return $n; }
-	public function ensure_labels(string $lang) { return true; }
+	public function ensure_labels(string $lang): true|WP_Error { return true; }
 
-	public function translate_entity(string $post_type, int $post_id, ?array $languages = null)
+	public function translate_entity(string $post_type, int $post_id, ?array $languages = null): array|WP_Error
 	{
 		$budget = $this->budget_given ?? (int) Ptv_Settings::get('translation_char_budget');
 		if ($budget > 0 && $this->used + self::$cost > $budget) {

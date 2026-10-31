@@ -33,6 +33,8 @@ Concurrency rules in `Ptv_Sync`: `work()` runs under the `ptv_sync_lock` option 
 
 ## Conventions
 
+- PHP 8.4 is the minimum; keep `php -d error_reporting=E_ALL tests/run.php` free of deprecations on 8.5. Every method has a return type (`array|WP_Error` for API results).
+- Sync steps, sync modes and channel types are enums (`Ptv_Sync_Step` with `next($mode)`, `Ptv_Sync_Mode`, `Ptv_Channel_Type` with `ordered()`, `label_key()`, `css()`). The state option and block attributes keep the string values; convert with `from()`/`tryFrom()` at the boundary and treat an unknown channel type as a plain card.
 - No em dashes in text. No commit attribution lines.
 - Never commit without explicit approval.
 

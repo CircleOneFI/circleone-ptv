@@ -5,7 +5,7 @@
  * Description:       Hakee Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelut WordPressiin ja tarjoaa lohkon palvelun tietojen näyttämiseen.
  * Version:           0.1.0
  * Requires at least: 6.7
- * Requires PHP:      8.1
+ * Requires PHP:      8.4
  * Author:            CircleOne
  * Author URI:        https://circleone.fi/
  * License:           CircleOne Source Available License 1.0
@@ -29,12 +29,15 @@ require_once PTV_BLOCKS_DIR . '/includes/class-ptv-logger.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-settings.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-api-client.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-store.php';
+require_once PTV_BLOCKS_DIR . '/includes/enum-ptv-sync-mode.php';
+require_once PTV_BLOCKS_DIR . '/includes/enum-ptv-sync-step.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-sync.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-lang.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-codes.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-markdown.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-hours.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-translator.php';
+require_once PTV_BLOCKS_DIR . '/includes/enum-ptv-channel-type.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-html.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-channel-renderer.php';
 require_once PTV_BLOCKS_DIR . '/includes/class-ptv-renderer.php';

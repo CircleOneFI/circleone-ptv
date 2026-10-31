@@ -49,7 +49,7 @@ final class Ptv_Settings
 		return array_merge(self::defaults(), $stored);
 	}
 
-	public static function get(string $key)
+	public static function get(string $key): mixed
 	{
 		$all = self::all();
 		return $all[$key] ?? null;
