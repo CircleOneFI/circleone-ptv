@@ -2,6 +2,7 @@ import { __ } from '@wordpress/i18n';
 import { useState, useEffect, useMemo } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
+import { decodeEntities } from '@wordpress/html-entities';
 import { useBlockProps, InspectorControls } from '@wordpress/block-editor';
 import ServerSideRender from '@wordpress/server-side-render';
 import {
@@ -40,7 +41,7 @@ function useServiceSearch( search, selectedId ) {
 			per_page: 50,
 			orderby: 'title',
 			order: 'asc',
-			_fields: 'id,title,meta',
+			_fields: 'id,title,slug,meta',
 		};
 		if ( search ) {
 			query.search = search;
@@ -50,10 +51,11 @@ function useServiceSearch( search, selectedId ) {
 				if ( cancelled ) {
 					return;
 				}
+				// post_name equals the PTV content id, so slug works even when meta is not exposed.
 				const mapped = posts
 					.map( ( post ) => ( {
-						value: post.meta?._ptv_content_id || '',
-						label: `${ post.title?.rendered || '' } (${ post.meta?._ptv_type || '' })`.replace( ' ()', '' ),
+						value: post.meta?._ptv_content_id || post.slug || '',
+						label: `${ decodeEntities( post.title?.rendered || '' ) } (${ post.meta?._ptv_type || '' })`.replace( ' ()', '' ),
 					} ) )
 					.filter( ( o ) => o.value );
 				setOptions( mapped );
@@ -93,14 +95,14 @@ function useServiceSearch( search, selectedId ) {
 			path: addQueryArgs( '/wp/v2/ptv-services', {
 				per_page: 1,
 				slug: selectedId,
-				_fields: 'id,title,meta',
+				_fields: 'id,title,slug,meta',
 			} ),
 		} )
 			.then( ( posts ) => {
-				const post = posts.find( ( p ) => p.meta?._ptv_content_id === selectedId );
+				const post = posts.find( ( p ) => p.meta?._ptv_content_id === selectedId || p.slug === selectedId );
 				setSelectedOption( {
 					value: selectedId,
-					label: post ? post.title?.rendered : `${ selectedId } (${ __( 'ei synkronoitu', 'wp-ptv-blocks' ) })`,
+					label: post ? decodeEntities( post.title?.rendered || '' ) : `${ selectedId } (${ __( 'ei synkronoitu', 'wp-ptv-blocks' ) })`,
 				} );
 			} )
 			.catch( () => setSelectedOption( { value: selectedId, label: selectedId } ) );

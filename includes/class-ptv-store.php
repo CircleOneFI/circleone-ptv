@@ -38,7 +38,7 @@ final class Ptv_Store
 			'show_ui'             => true,
 			'show_in_menu'        => 'ptv-blocks',
 			'show_in_rest'        => true,
-			'supports'            => array('title'),
+			'supports'            => array('title', 'custom-fields'), // custom-fields: expose registered meta in REST for the editor.
 			'capability_type'     => 'post',
 			'capabilities'        => array(
 				'create_posts' => 'do_not_allow',
