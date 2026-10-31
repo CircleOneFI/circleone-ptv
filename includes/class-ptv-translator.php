@@ -269,6 +269,28 @@ class Ptv_Translator
 		return $connection;
 	}
 
+	/* ------------------------------------------------------------ clearing */
+
+	/**
+	 * Remove stored machine translations of an entity, for the given languages
+	 * or all of them. Returns true when something was removed.
+	 *
+	 * @param string[]|null $languages
+	 */
+	public static function clear_translations(int $post_id, ?array $languages = null): bool
+	{
+		$mt = Ptv_Store::get_mt($post_id);
+		if (! $mt) {
+			return false;
+		}
+		$kept = $languages === null ? array() : array_diff_key($mt, array_flip($languages));
+		if (count($kept) === count($mt)) {
+			return false;
+		}
+		Ptv_Store::set_mt($post_id, $kept);
+		return true;
+	}
+
 	/* ------------------------------------------------------------ translation */
 
 	/**

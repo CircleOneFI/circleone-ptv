@@ -42,3 +42,14 @@ test('translator: the budget counts characters, not bytes', function () {
 	assert_same(false, is_wp_error($result), 'an 11 character name fits an 11 character budget');
 	assert_same(11, $t->chars_used());
 });
+
+test('translator: clear_translations removes one language or all of them', function () {
+	Ptv_Store::reset();
+	$pid = Ptv_Store::put(Ptv_Store::CPT_SERVICE, service('svc-1'));
+	Ptv_Store::set_mt($pid, array('uk' => array('fields' => array('name' => 'A')), 'en' => array('fields' => array('name' => 'B'))));
+	assert_same(true, Ptv_Translator::clear_translations($pid, array('uk')));
+	assert_same(array('en'), array_keys(Ptv_Store::get_mt($pid)));
+	assert_same(true, Ptv_Translator::clear_translations($pid, null));
+	assert_same(array(), Ptv_Store::get_mt($pid));
+	assert_same(false, Ptv_Translator::clear_translations($pid, array('uk')), 'nothing left to clear');
+});

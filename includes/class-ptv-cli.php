@@ -110,6 +110,9 @@ final class Ptv_Cli
 	 *
 	 * [--dry-run]
 	 * : Only list what would be translated.
+	 *
+	 * [--reset]
+	 * : Drop the stored translations of the selected languages first, so every text is sent again.
 	 */
 	public function translate(array $args, array $assoc_args): void
 	{
@@ -119,6 +122,89 @@ final class Ptv_Cli
 		$languages = ! empty($assoc_args['lang']) ? array_map('trim', explode(',', (string) $assoc_args['lang'])) : array_values(array_diff(Ptv_Translator::target_languages(), array('fi')));
 		$budget    = isset($assoc_args['budget']) ? (int) $assoc_args['budget'] : null;
 
+		$queue = $this->entity_queue($args);
+		WP_CLI::log(sprintf('%d entities, languages: %s', count($queue), implode(', ', $languages)));
+		if (! empty($assoc_args['dry-run'])) {
+			foreach ($queue as [$type, $pid, $title]) {
+				WP_CLI::log(sprintf('  %-12s #%-5d %s', $type, $pid, $title));
+			}
+			return;
+		}
+
+		if (! empty($assoc_args['reset'])) {
+			$cleared = 0;
+			foreach ($queue as [$type, $pid]) {
+				$cleared += Ptv_Translator::clear_translations($pid, $languages) ? 1 : 0;
+			}
+			WP_CLI::log(sprintf('Cleared translations of %d entities for %s.', $cleared, implode(', ', $languages)));
+		}
+
+		$translator = new Ptv_Translator($budget);
+		foreach ($languages as $lang) {
+			$r = $translator->ensure_labels($lang);
+			if (is_wp_error($r)) {
+				WP_CLI::warning('Labels (' . $lang . '): ' . $r->get_error_message());
+			}
+		}
+		$done = 0;
+		foreach ($queue as [$type, $pid, $title]) {
+			$r = $translator->translate_entity($type, $pid, $languages);
+			if (is_wp_error($r)) {
+				WP_CLI::warning(sprintf('%s #%d: %s', $type, $pid, $r->get_error_message()));
+				if (in_array($r->get_error_code(), array('ptv_mt_budget', 'pll_deepl_quota_exceeded', 'pll_deepl_authentication_failure'), true)) {
+					break;
+				}
+				continue;
+			}
+			$done++;
+			WP_CLI::log(sprintf('  %-12s %-40s translated=%d cached=%d chars=%d', $type, mb_substr($title, 0, 40), $r['translated'], $r['skipped'], $r['chars']));
+		}
+		WP_CLI::success(sprintf('%d entities processed, %d characters sent to DeepL in %d requests.', $done, $translator->chars_used(), $translator->requests()));
+	}
+
+	/**
+	 * Remove stored machine translations so the next sync or translate sends the texts again.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<service-content-id>]
+	 * : Only this service and its related entities (default: everything in scope).
+	 *
+	 * [--lang=<slugs>]
+	 * : Comma separated languages (default: all).
+	 *
+	 * [--all]
+	 * : Clear every synced entity regardless of scope.
+	 *
+	 * @subcommand clear-translations
+	 */
+	public function clear_translations(array $args, array $assoc_args): void
+	{
+		$languages = ! empty($assoc_args['lang']) ? array_map('trim', explode(',', (string) $assoc_args['lang'])) : null;
+		$queue     = array();
+		if (! empty($assoc_args['all'])) {
+			foreach (Ptv_Store::post_types() as $type) {
+				foreach (Ptv_Store::all_ids($type) as $pid) {
+					$queue[] = array($type, $pid, '');
+				}
+			}
+		} else {
+			$queue = $this->entity_queue($args);
+		}
+		$cleared = 0;
+		foreach ($queue as [$type, $pid]) {
+			$cleared += Ptv_Translator::clear_translations($pid, $languages) ? 1 : 0;
+		}
+		WP_CLI::success(sprintf('Cleared translations of %d entities (%s).', $cleared, $languages ? implode(', ', $languages) : 'all languages'));
+	}
+
+	/**
+	 * Services in scope (or the given one) with their general descriptions and channels.
+	 *
+	 * @return array<int, array{0:string,1:int,2:string}> [post_type, post_id, title]
+	 */
+	private function entity_queue(array $args): array
+	{
 		$service_ids = $args ? array($args[0]) : (Ptv_Settings::get('translation_scope') === 'all' ? array() : Ptv_Translator::services_used_in_blocks());
 		if (! $args && Ptv_Settings::get('translation_scope') === 'all') {
 			foreach (Ptv_Store::all_ids(Ptv_Store::CPT_SERVICE) as $pid) {
@@ -150,35 +236,7 @@ final class Ptv_Cli
 				}
 			}
 		}
-		WP_CLI::log(sprintf('%d entities, languages: %s', count($queue), implode(', ', $languages)));
-		if (! empty($assoc_args['dry-run'])) {
-			foreach ($queue as [$type, $pid, $title]) {
-				WP_CLI::log(sprintf('  %-12s #%-5d %s', $type, $pid, $title));
-			}
-			return;
-		}
-
-		$translator = new Ptv_Translator($budget);
-		foreach ($languages as $lang) {
-			$r = $translator->ensure_labels($lang);
-			if (is_wp_error($r)) {
-				WP_CLI::warning('Labels (' . $lang . '): ' . $r->get_error_message());
-			}
-		}
-		$done = 0;
-		foreach ($queue as [$type, $pid, $title]) {
-			$r = $translator->translate_entity($type, $pid, $languages);
-			if (is_wp_error($r)) {
-				WP_CLI::warning(sprintf('%s #%d: %s', $type, $pid, $r->get_error_message()));
-				if (in_array($r->get_error_code(), array('ptv_mt_budget', 'pll_deepl_quota_exceeded', 'pll_deepl_authentication_failure'), true)) {
-					break;
-				}
-				continue;
-			}
-			$done++;
-			WP_CLI::log(sprintf('  %-12s %-40s translated=%d cached=%d chars=%d', $type, mb_substr($title, 0, 40), $r['translated'], $r['skipped'], $r['chars']));
-		}
-		WP_CLI::success(sprintf('%d entities processed, %d characters sent to DeepL in %d requests.', $done, $translator->chars_used(), $translator->requests()));
+		return $queue;
 	}
 
 	/**

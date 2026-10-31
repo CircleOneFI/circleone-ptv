@@ -259,7 +259,8 @@ Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data
 | `wp ptv sync [--incremental] [--force]` | Aja synkronointi loppuun ja tulosta loki. Oletus on täysi ajo. |
 | `wp ptv status` | Tila, viimeisimmät ajot, paikallinen sisältö, ajastukset, DeepL-kiintiö |
 | `wp ptv ping` | Testaa rajapintayhteys ja avain |
-| `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=<merkit>] [--dry-run]` | Konekäännä yksi palvelu tai kaikki laajuuden mukaiset |
+| `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=<merkit>] [--dry-run] [--reset]` | Konekäännä yksi palvelu tai kaikki laajuuden mukaiset. `--reset` tyhjentää tallennetut käännökset ensin, jolloin kaikki tekstit lähetetään uudestaan. |
+| `wp ptv clear-translations [<service-id>] [--lang=uk] [--all]` | Poista tallennetut konekäännökset; seuraava synkronointi tai `translate` kääntää ne uudelleen |
 | `wp ptv log [--lines=<n>]` | Lokitiedoston viimeiset rivit |
 | `wp ptv codes` | Lataa koodistot (kielet, kunnat, maakunnat, hyvinvointialueet, postinumerot), joilla koodit näytetään niminä |
 
