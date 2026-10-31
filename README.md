@@ -1,24 +1,303 @@
-# PTV Blocks (wp-ptv-blocks)
+# PTV Blocks
 
-WordPress-lisäosa, joka hakee Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelut WordPressiin kaksi kertaa vuorokaudessa ja tarjoaa Gutenberg-lohkon **PTV-palvelu**, jolla yhden palvelun tiedot asiointikanavineen (palvelupaikat, verkkoasiointi, puhelinasiointi, lomakkeet, verkkosivut) näytetään halutulla sivulla.
+WordPress-lisäosa, joka tuo Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelutiedot organisaation omalle sivustolle. Lisäosa pitää paikallisen kopion PTV-sisällöstä ajan tasalla kahdesti vuorokaudessa ja tarjoaa Gutenberg-lohkon **PTV-palvelu**, jolla yhden palvelun tiedot asiointikanavineen näytetään halutulla sivulla. Puuttuvat kieliversiot voidaan konekääntää Polylang Pron DeepL-palvelulla.
 
-## Miten se toimii
+Lisäosa on kehitetty Säkylän kunnan pilotissa ja se on yleiskäyttöinen: organisaatio valitaan asetuksista.
 
-1. **Synkronointi** (`Ptv_Sync`) hakee asetuksissa annettujen organisaatioiden ja/tai palvelukokonaisuuden julkaistut palvelut, niiden liitokset, liitetyt asiointikanavat ja pohjakuvaukset PTV:n OUT-rajapinnasta ja tallentaa ne piilotettuihin sisältötyyppeihin (`ptv_service`, `ptv_channel`, `ptv_gd`). Inkrementaalinen ajo (vain muuttunut ja arkistoitu sisältö) tehdään kahdesti vuorokaudessa ja täysi ajo kerran viikossa. Ajo on tilakone, joka jatkuu WP-Cronissa, jos se ei ehdi valmistua yhdellä pyynnöllä. Sivuston renderöinti ei koskaan kutsu rajapintaa. Jos ajo epäonnistuu, vanha sisältö pysyy käytössä ja ylläpitäjä saa sähköpostin.
-2. **Lohko** `ptv/service` renderöidään palvelimella (`render.php`). Sisällöntuottaja valitsee palvelun hakukentästä. Kieli seuraa sivun kieltä (Polylang) tai sivuston kieltä; varakielenä sivuston oletuskieli ja suomi.
-3. **Konekäännös**: jos Polylang Pron konekäännös (DeepL) on päällä, synkronointi kääntää puuttuvat kieliversiot niille Polylangin kielille, joita PTV:ssä ei ole (esimerkiksi ukraina). Vain muuttuneet tekstit lähetetään, PTV:n oma kieliversio voittaa aina, ja oletuksena käännetään vain lohkoissa käytetyt palvelut. Merkkibudjetti per ajo rajoittaa kulutusta. Käännös kattaa palvelun, pohjakuvauksen ja kanavien tekstikentät, puhelinnumeroiden ja linkkien lisätiedot, palveluaikojen otsikot ja lisätiedot, osoitteiden lisätiedot sekä liitosten omat tekstit. Osoitteita, numeroita ja URL-osoitteita ei käännetä. Konekäännetty sisältö merkitään lukijalle; merkinnän voi piilottaa suodattimella `ptv_show_machine_translation_notice`.
+## Sisällys
 
-PTV:n käsittelysäännöt on toteutettu `Ptv_Renderer`-luokassa: pohjakuvauksen tekstit näytetään osana palvelua, liitoksen palveluajat ja yhteystiedot ylikirjoittavat kanavan omat, ja vain palveluun liitetyt kanavat näytetään. Päätökset ja perustelut ovat `docs/adr/`-hakemistossa ja termit `GLOSSARY.md`:ssä.
+- [Yleiskuva](#yleiskuva)
+- [Vaatimukset](#vaatimukset)
+- [Käyttöönotto](#käyttöönotto)
+- [Lohkon käyttö](#lohkon-käyttö)
+- [Synkronointi](#synkronointi)
+- [Kielet ja konekäännös](#kielet-ja-konekäännös)
+- [Ylläpito ja valvonta](#ylläpito-ja-valvonta)
+- [Viite](#viite)
+- [Kehitys](#kehitys)
+- [Vianetsintä](#vianetsintä)
+- [Lisenssi](#lisenssi)
+
+## Yleiskuva
+
+Lisäosa ei kutsu PTV:n rajapintaa sivun latauksessa. Synkronointi hakee sisällön rajapinnasta tietokantaan, ja lohko renderöidään paikallisesta kopiosta. Sivusto toimii siis myös silloin, kun PTV ei vastaa.
+
+```mermaid
+flowchart LR
+    PTV[("PTV OUT API v12<br>api-gw.palvelutietovaranto.suomi.fi")]
+    DeepL[("DeepL<br>Polylang Pron kautta")]
+
+    subgraph WP["WordPress"]
+        Cron["WP-Cron<br>2x/vrk inkrementaalinen<br>1x/vko täysi"]
+        Sync["Ptv_Sync<br>tilakone"]
+        Translator["Ptv_Translator"]
+        Store[("Paikallinen kopio<br>ptv_service<br>ptv_channel<br>ptv_gd")]
+        Block["Lohko ptv/service<br>render.php"]
+        Page["Sivu"]
+    end
+
+    Cron --> Sync
+    Sync -- "x-api-key" --> PTV
+    Sync --> Store
+    Sync --> Translator
+    Translator --> DeepL
+    Translator --> Store
+    Store --> Block
+    Block --> Page
+```
+
+Keskeiset käsitteet (tarkemmin tiedostossa [GLOSSARY.md](GLOSSARY.md)):
+
+| Termi | PTV:n koodinimi | Merkitys |
+|---|---|---|
+| Palvelu | `Service` | Organisaation tarjoama palvelu, kolme alatyyppiä: palvelu, lupa tai muu velvoite, ammattipätevyys |
+| Asiointikanava | `ServiceChannel` | Paikka tai tapa, jossa palvelun saa: palvelupaikka, verkkoasiointi, verkkosivu, puhelinasiointi, tulostettava lomake |
+| Liitos | `Connection` | Palvelun ja kanavan kytkentä, voi sisältää kanavakohtaisia lisätietoja |
+| Pohjakuvaus | `GeneralDescription` | DVV:n mallipohja, jonka tekstejä palvelu täydentää |
+
+## Vaatimukset
+
+| Vaatimus | Versio tai huomio |
+|---|---|
+| WordPress | 6.7 tai uudempi |
+| PHP | 8.1 tai uudempi |
+| PTV API-avain | Ympäristökohtainen, voimassa vuoden. Tilataan PTV:n itsepalvelusta. |
+| Polylang Pro | Valinnainen. Tarvitaan monikielisyyteen ja konekäännökseen (versio 3.6 tai uudempi, DeepL-avain Polylangin asetuksissa). |
+| WP-Cron | Oletuksena käytössä. Seravolla toimii sellaisenaan. |
 
 ## Käyttöönotto
 
-1. Tilaa API-avain PTV:n itsepalvelusta: tuotanto `https://palvelutietovaranto.suomi.fi/self-service`, asiakastestiympäristö `https://palvelutietovaranto.trn.suomi.fi/self-service`. Avain on ympäristökohtainen ja voimassa vuoden.
-2. Asenna ja aktivoi lisäosa. Avaa **PTV > Asetukset ja synkronointi**.
-3. Valitse ympäristö, syötä API-avain (tai määrittele `define('PTV_API_KEY', '...')` wp-config.php:ssä) ja organisaation content id:t.
-4. Paina **Synkronoi nyt** tai aja `wp ptv sync`.
-5. Lisää sivulle lohko **PTV-palvelu** ja valitse palvelu.
+### 1. Tilaa API-avain
 
-Valinnainen: `wp ptv postal-codes` lataa postinumeroluettelon, jolloin osoitteisiin tulee postitoimipaikan nimi.
+API-avain tilataan PTV:n itsepalvelusta. Avaimen tilaa integraation tilaajaorganisaatio (kunta), ei IT-toimittaja.
+
+| Ympäristö | Itsepalvelu | Rajapinta |
+|---|---|---|
+| Tuotanto | https://palvelutietovaranto.suomi.fi/self-service | `https://api-gw.palvelutietovaranto.suomi.fi` |
+| Asiakastesti (trn) | https://palvelutietovaranto.trn.suomi.fi/self-service | `https://api-gw.palvelutietovaranto.trn.suomi.fi` |
+
+Avain on ympäristökohtainen: tuotannon avain ei toimi testiympäristössä eikä päinvastoin.
+
+### 2. Asenna ja aktivoi lisäosa
+
+Lataa release-zip ja asenna se WordPressin lisäosahallinnasta, tai kopioi hakemisto `wp-content/plugins/wp-ptv-blocks` ja aja `npm run build`. Aktivointi ajastaa synkronoinnit.
+
+### 3. Määritä avain
+
+Suositeltu tapa on vakio `wp-config.php`-tiedostossa, jolloin avain ei päädy tietokantaan:
+
+```php
+define( 'PTV_API_KEY', 'avain-tähän' );
+```
+
+Vaihtoehtoisesti avaimen voi syöttää asetussivulla **PTV > Asetukset ja synkronointi**. Tallennus testaa avaimen heti valittua ympäristöä vasten.
+
+### 4. Valitse organisaatio
+
+Syötä asetussivulle organisaation PTV content id (UUID), yksi per rivi. Lisäksi voi antaa palvelukokonaisuuden tunnuksen, jolloin myös sen palvelut synkronoidaan.
+
+Content id:n löytää Y-tunnuksella rajapinnasta:
+
+```bash
+curl -H 'x-api-key: AVAIN' \
+  'https://api-gw.palvelutietovaranto.suomi.fi/api/v12/organization/search?page=1&pageSize=10&businessIds=0139937-5'
+```
+
+### 5. Aja ensimmäinen synkronointi
+
+Paina **Synkronoi nyt (täysi)** tai aja:
+
+```bash
+wp ptv sync
+wp ptv postal-codes   # valinnainen: postitoimipaikkojen nimet osoitteisiin
+```
+
+### 6. Lisää lohko sivulle
+
+Luo sivu, lisää lohko **PTV-palvelu** ja valitse palvelu hakukentästä. Katso [Lohkon käyttö](#lohkon-käyttö).
+
+## Lohkon käyttö
+
+Lohko lisätään kuten mikä tahansa Gutenberg-lohko (kategoria **Palvelutietovaranto**). Sivupalkin asetuksista valitaan palvelu ja näytettävät osiot. Esikatselu näkyy editorissa.
+
+| Asetus | Oletus | Vaikutus |
+|---|---|---|
+| Valitse palvelu | tyhjä | Haku synkronoiduista palveluista nimellä |
+| Nimi, otsikkotaso | päällä, H2 | Palvelun nimi otsikkona |
+| Tiivistelmä, Kuvaus, Toimi näin, Kenelle ja millä ehdoin | päällä | Palvelun ja pohjakuvauksen tekstiosiot. Lupapalveluille lisäksi käsittelyaika, määräaika ja voimassaoloaika. |
+| Maksullisuus, Lainsäädäntö, Vastuuorganisaatio | maksullisuus päällä, muut pois | Lisäosiot |
+| Näytä asiointikanavat, kanavatyypit | kaikki tyypit | Kanavat ryhmiteltyinä tyypeittäin: palvelupaikat, verkkoasiointi, verkkosivut, puhelinasiointi, lomakkeet |
+| Palveluajat, kanavan kuvausteksti | ajat päällä, kuvaus pois | Kanavakohtaiset tiedot |
+
+Renderöinti noudattaa PTV:n käsittelysääntöjä:
+
+- Pohjakuvauksen teksti näytetään ensin ja palvelun oma teksti täydentää sitä.
+- Liitoksen palveluajat, yhteystiedot ja maksullisuus korvaavat kanavan omat tiedot, kun ne on annettu.
+- Vain palveluun liitetyt kanavat näytetään. Pohjakuvauksen kanavaehdotuksia ei näytetä.
+- Jos kuvaus alkaa samalla tekstillä kuin tiivistelmä, toisto poistetaan.
+
+Lohko tallentaa sivulle vain palvelun tunnuksen ja valinnat:
+
+```html
+<!-- wp:ptv/service {"serviceId":"4d863dd1-74ab-4133-ab79-18922535c533","showLegislation":true} /-->
+```
+
+## Synkronointi
+
+Synkronointi on tilakone, joka jatkuu WP-Cronissa, jos se ei ehdi valmistua yhdellä pyynnöllä. Jokainen vaihe tekee rajatun määrän rajapintapyyntöjä ja tallentaa tilansa.
+
+```mermaid
+stateDiagram-v2
+    [*] --> services: start(mode)
+    services --> connections
+    connections --> channels
+    channels --> gds
+    gds --> archived: inkrementaalinen
+    gds --> translate: täysi
+    archived --> translate
+    translate --> cleanup: täysi
+    translate --> [*]: inkrementaalinen
+    cleanup --> [*]
+
+    state "services: palvelut organisaatioittain" as services
+    state "connections: liitokset 20 palvelun erissä" as connections
+    state "channels: kanavat, ensin oman organisaation haku, sitten yksittäin" as channels
+    state "gds: pohjakuvaukset" as gds
+    state "archived: arkistoidun sisällön poisto" as archived
+    state "translate: puuttuvien kieliversioiden konekäännös" as translate
+    state "cleanup: poistetaan sisältö, jota PTV ei enää palauttanut" as cleanup
+```
+
+Kaksi ajotapaa (perustelut tiedostossa [docs/adr/0002](docs/adr/0002-incremental-sync-with-weekly-full-sync.md)):
+
+| | Inkrementaalinen | Täysi |
+|---|---|---|
+| Ajastus | kahdesti vuorokaudessa | kerran viikossa ja aina painikkeesta tai `wp ptv sync` |
+| Haku | vain edellisen onnistuneen ajon jälkeen julkaistu tai arkistoitu sisältö (aikaleima miinus tunti) | kaikki |
+| Liitokset | aina kokonaan, koska ne ovat halpoja ja arkistohaku ei yksilöi niitä | kaikki |
+| Poistot | `archived`-päätepisteistä | kaikki, mitä ajo ei nähnyt |
+| Pyyntöjä kuntakokoiselle organisaatiolle | noin 10 | noin 30 |
+
+Jos täyttä ajoa ei ole koskaan tehty, inkrementaalinen ajo muuttuu täydeksi. Jos ajo epäonnistuu (esimerkiksi avain on vanhentunut), vanha paikallinen sisältö pysyy käytössä, mitään ei poisteta ja ylläpitäjä saa sähköpostin.
+
+Palvelimen cron Seravolla on vaihtoehto WP-Cronille:
+
+```
+0 6,18 * * * /usr/local/bin/wp ptv sync --incremental >> /data/log/ptv-cron.log 2>&1
+0 3 * * 0   /usr/local/bin/wp ptv sync >> /data/log/ptv-cron.log 2>&1
+```
+
+## Kielet ja konekäännös
+
+PTV sisältää kieliversioita suomeksi, ruotsiksi, englanniksi ja saamen kielillä. Käytännössä kuntien sisältö on usein vain suomeksi. Lohko valitsee kielen sivun mukaan ja täydentää puuttuvat versiot konekäännöksellä, jos Polylang Pron DeepL on käytössä.
+
+```mermaid
+flowchart TD
+    A["Sivun kieli<br>Polylang tai sivuston lokaali"] --> B{"PTV:n oma<br>kieliversio?"}
+    B -- kyllä --> C["Näytä PTV:n versio"]
+    B -- ei --> D{"Konekäännös<br>tallennettu?"}
+    D -- kyllä --> E["Näytä konekäännös<br>+ huomautus lukijalle"]
+    D -- ei --> F["Varakieli:<br>sivuston oletuskieli, sitten suomi"]
+```
+
+Konekäännös tehdään synkronoinnin `translate`-vaiheessa (perustelut tiedostossa [docs/adr/0003](docs/adr/0003-machine-translation-via-polylang-pro.md)):
+
+- Lisäosa käyttää Polylang Pron aktiivista konekäännöspalvelua ja sen DeepL-avainta. Omaa avainta ei tarvita.
+- Vain muuttuneet tekstit lähetetään. Jokaisesta kentästä tallennetaan lähdetekstin tiiviste.
+- PTV:n oma kieliversio voittaa aina konekäännöksen.
+- Oletuksena käännetään vain lohkoissa käytetyt palvelut kanavineen ja pohjakuvauksineen. Asetuksella voi kääntää kaikki.
+- Merkkibudjetti per ajo (oletus 50 000) rajoittaa DeepL-kiintiön kulutusta.
+- Käännettävät kentät: palvelun, pohjakuvauksen ja kanavien tekstit, puhelinnumeroiden ja linkkien lisätiedot, palveluaikojen otsikot ja lisätiedot, osoitteiden lisätiedot, liitosten omat tekstit sekä käyttöliittymän otsikot (kerran per kieli). Osoitteita, numeroita ja URL-osoitteita ei käännetä.
+- Markdown-kentät muunnetaan HTML:ksi ennen käännöstä, ja tallennettu käännös on HTML, joka suodatetaan `wp_kses`-sallittujen tagien läpi.
+
+Konekäännetyn palvelun alussa näytetään huomautus lukijan kielellä. Sen voi piilottaa:
+
+```php
+add_filter( 'ptv_show_machine_translation_notice', '__return_false' );
+```
+
+Ennen kuin konekäännös otetaan käyttöön sivustolla, kannattaa katsoa, mitä jonossa on, ja rajata ensimmäinen ajo:
+
+```bash
+wp ptv translate --dry-run
+wp ptv translate 4d863dd1-74ab-4133-ab79-18922535c533 --lang=uk --budget=20000
+wp ptv status   # näyttää DeepL-kiintiön käytön
+```
+
+## Ylläpito ja valvonta
+
+**Asetussivu** (PTV > Asetukset ja synkronointi) näyttää synkronoinnin tilan, viimeisimmän onnistuneen ajon, paikallisen sisällön määrät, seuraavat ajastukset, DeepL-kiintiön ja viimeisimmän ajon lokin.
+
+**Vikailmoitukset**: jokaisesta epäonnistuneesta ajosta lähtee sähköposti sivuston ylläpitäjälle (tai asetuksissa annettuun osoitteeseen) ja toinen viesti, kun synkronointi onnistuu taas. Ylläpidossa näkyy pysyvä varoitus, kunnes ajo onnistuu, ja varoitus, jos viimeisin onnistunut ajo on yli kahden vuorokauden takana.
+
+**Lokitiedosto**: yksi rivi per tapahtuma UTC-aikaleimalla, ajon tunnuksella ja tilalla.
+
+| Ympäristö | Sijainti |
+|---|---|
+| Seravo | `/data/log/ptv-sync.log` (Seravo rotatoi hakemiston lokit) |
+| Muu | PHP:n `error_log` |
+| Pakotettu | `define( 'PTV_LOG_FILE', '/polku/ptv-sync.log' );` wp-config.php:ssä, tyhjä merkkijono tarkoittaa vain error_logia |
+
+```
+2026-10-31T10:29:13Z Translated type=ptv_gd target=uk strings=1 chars=28 total=1378
+2026-10-31T10:29:13Z Incremental sync finished: 0 services, 205 connections, 0 channels, ... run=20261031122815-nuArlA mode=incremental
+```
+
+Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data/log/ptv-sync.log`.
+
+## Viite
+
+### WP-CLI
+
+| Komento | Tarkoitus |
+|---|---|
+| `wp ptv sync [--incremental] [--force]` | Aja synkronointi loppuun ja tulosta loki. Oletus on täysi ajo. |
+| `wp ptv status` | Tila, viimeisimmät ajot, paikallinen sisältö, ajastukset, DeepL-kiintiö |
+| `wp ptv ping` | Testaa rajapintayhteys ja avain |
+| `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=<merkit>] [--dry-run]` | Konekäännä yksi palvelu tai kaikki laajuuden mukaiset |
+| `wp ptv log [--lines=<n>]` | Lokitiedoston viimeiset rivit |
+| `wp ptv postal-codes` | Lataa postinumeroluettelo osoitteiden postitoimipaikkoja varten |
+
+### Vakiot (wp-config.php)
+
+| Vakio | Tarkoitus |
+|---|---|
+| `PTV_API_KEY` | API-avain. Ohittaa asetussivun avaimen. |
+| `PTV_API_BASE_URL` | Rajapinnan osoite. Ohittaa ympäristövalinnan. |
+| `PTV_LOG_FILE` | Lokitiedoston polku, tyhjä = vain error_log |
+
+### Koukut
+
+| Koukku | Tyyppi | Tarkoitus |
+|---|---|---|
+| `ptv_show_machine_translation_notice` | filter (bool, $service, $lang) | Piilota konekäännöshuomautus |
+| `ptv_log_file` | filter (string) | Muuta lokitiedoston polkua |
+| `ptv_sync_finished` | action ($state) | Ajetaan onnistuneen synkronoinnin jälkeen |
+
+### Tietokanta
+
+| Kohde | Sisältö |
+|---|---|
+| Sisältötyypit `ptv_service`, `ptv_channel`, `ptv_gd` | Yksi julkaisu per PTV content id. Otsikko on suomenkielinen nimi, slug on content id. |
+| Meta `_ptv_data` | Rajapinnan vastaus JSON-muodossa |
+| Meta `_ptv_connections` | Palvelun liitokset (vain `ptv_service`) |
+| Meta `_ptv_mt` | Konekäännökset kielittäin: kentät, sisäkkäiset tekstit, kielikartat, liitokset ja lähdetekstien tiivisteet |
+| Optio `ptv_settings` | Asetukset |
+| Optiot `ptv_sync_state`, `ptv_last_sync`, `ptv_sync_failing` | Synkronoinnin tila, viimeisin onnistunut ajo, vikatila |
+| Optiot `ptv_labels_<kieli>`, `ptv_postal_codes` | Käännetyt käyttöliittymätekstit, postinumerot |
+
+Lisäosan poisto (uninstall) poistaa kaikki yllä olevat.
+
+### Rajapinnan erityispiirteet
+
+Nämä poikkeavat PTV:n dokumentaatiosta ja on todettu tuotantoympäristössä:
+
+- Listasuodattimet (`serviceContentIds`, `organizationContentIds`) pitää lähettää toistettuina parametreina, ei pilkulla erotettuina. Yli 20 tunnusta yhdessä pyynnössä palauttaa virheen 400.
+- V12:n `contentId` on sama kuin V11:n id.
+- Puhelinnumeroiden `dialCode` tulee ilman plusmerkkiä.
+- Muotoillut tekstikentät ovat Markdownia ilman kuvia ja linkkejä.
+
+Rajapinnan dokumentaatio: https://docs.palvelutietovaranto.trn.suomi.fi/api-documentation/v12/ (OpenAPI-määrittely osoitteessa `./openapi.json`). Rajapintaversio 11 poistuu käytöstä huhtikuussa 2027.
 
 ## Kehitys
 
@@ -28,21 +307,44 @@ npm run build        # tai npm run start
 php tests/run.php    # PHP-testit ilman riippuvuuksia
 ```
 
-Kehityssivusto on Local-sovelluksen sivusto **PTV** (`http://ptv.local`, polku `~/Wordpress/ptv`). Lisäosa on symlinkattu sen `wp-content/plugins`-hakemistoon. WP-CLI ajetaan Localin omilla binääreillä: `scripts/local-wp.sh plugin list`, `scripts/local-wp.sh ptv sync`. Vaihtoehtoisesti `npm run env:start` käynnistää wp-env-ympäristön Dockerissa.
+Hakemistorakenne:
 
-WP-CLI: `wp ptv sync [--incremental]`, `wp ptv status`, `wp ptv ping`, `wp ptv postal-codes`, `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=20000] [--dry-run]`.
+```
+wp-ptv-blocks.php          lisäosan käynnistys ja lohkojen rekisteröinti
+includes/
+  class-ptv-api-client.php rajapintakutsut
+  class-ptv-sync.php       synkronoinnin tilakone
+  class-ptv-store.php      paikallinen kopio (sisältötyypit ja meta)
+  class-ptv-translator.php konekäännös Polylang Pron kautta
+  class-ptv-renderer.php   palvelun renderöinti HTML:ksi
+  class-ptv-hours.php      palveluaikojen muotoilu
+  class-ptv-markdown.php   PTV:n Markdown-kenttien renderöinti
+  class-ptv-lang.php       kielen valinta ja käyttöliittymätekstit
+  class-ptv-admin.php      asetussivu
+  class-ptv-cli.php        WP-CLI-komennot
+  class-ptv-logger.php     lokitiedosto
+src/service/               lohkon lähdekoodi (block.json, edit.js, render.php)
+tests/                     PHP-testit ja WordPress-stubit
+docs/adr/                  arkkitehtuuripäätökset
+GLOSSARY.md                sanasto
+```
 
-Synkronoinnin ja käännösten loki kirjoitetaan tiedostoon: Seravolla oletuksena `/data/log/ptv-sync.log` (Seravo rotatoi `/data/log`-hakemiston lokit), muualla PHP:n error_logiin. Polun voi asettaa wp-config.php:ssä: `define('PTV_LOG_FILE', '/polku/ptv-sync.log');` (tyhjä merkkijono = vain error_log). Viimeiset rivit näkee komennolla `wp ptv log --lines=100`. Asetussivu näyttää lisäksi viimeisimmän ajon lokin tietokannasta.
+Kehityssivusto on Local-sovelluksen sivusto **PTV** (`http://ptv.local`). Lisäosa on symlinkattu sen `wp-content/plugins`-hakemistoon, ja WP-CLI ajetaan Localin binääreillä: `scripts/local-wp.sh ptv status`.
 
-Seravolla WP-Cron toimii sellaisenaan. Vaihtoehtoisesti synkronoinnin voi ajaa palvelimen cronista: `0 6,18 * * * /usr/local/bin/wp ptv sync --incremental` ja `0 3 * * 0 /usr/local/bin/wp ptv sync`.
+Päätökset kirjataan ADR-tiedostoihin hakemistoon `docs/adr/`, ja sanasto on tiedostossa `GLOSSARY.md`. Molemmat syntyvät suunnittelukeskusteluissa (`/grill-with-docs`).
+
+## Vianetsintä
+
+| Oire | Syy ja korjaus |
+|---|---|
+| Asetussivu: "API-avain hylättiin: ... issued for this environment: customer test" | Avain on tuotannon avain, mutta ympäristöksi on valittu asiakastesti (tai päinvastoin). Vaihda ympäristö tai tilaa oikea avain. |
+| Synkronointi ei käynnisty automaattisesti | WP-Cron ei aja. Tarkista `wp cron event list` tai siirry palvelimen croniin. |
+| Lohkon hakukenttä ei löydä palveluja | Synkronointia ei ole ajettu, tai se on epäonnistunut. Katso asetussivun loki tai `wp ptv status`. |
+| Sivulla "Palvelua ei löydy" | Palvelu on arkistoitu PTV:ssä tai poistettu paikallisesta kopiosta. Valitse toinen palvelu. |
+| Konekäännös ei toimi | Polylang Pron konekäännös ei ole päällä tai DeepL-avain puuttuu Polylangin asetuksista. Asetussivu näyttää tilan. |
+| DeepL-kiintiö kuluu liikaa | Pienennä merkkibudjettia, rajaa laajuus lohkoissa käytettyihin palveluihin ja katso `wp ptv translate --dry-run` ennen ajoa. |
+| Osoitteissa ei näy postitoimipaikkaa | Aja `wp ptv postal-codes`. |
 
 ## Lisenssi
 
-Lähdekoodi on luettavissa ja käytettävissä arviointiin ja kehitykseen. Tuotantokäyttö millä tahansa sivustolla, kunnat mukaan lukien, vaatii CircleOnen lisenssin. Katso `LICENSE`.
-
-## Rajapinta
-
-- Dokumentaatio: https://docs.palvelutietovaranto.trn.suomi.fi/api-documentation/v12/ (OpenAPI: `./openapi.json`)
-- Testi: `https://api-gw.palvelutietovaranto.trn.suomi.fi`, tuotanto: `https://api-gw.palvelutietovaranto.suomi.fi`
-- Avain lähetetään `x-api-key`-otsakkeessa.
-- V11 poistuu käytöstä huhtikuussa 2027. V12:n OUT-metodien lopulliset versiot julkaistaan tuotantoon 11/2026.
+Lähdekoodi on luettavissa ja käytettävissä arviointiin ja kehitykseen. Tuotantokäyttö millä tahansa sivustolla, kunnat mukaan lukien, vaatii CircleOnen lisenssin. Katso [LICENSE](LICENSE).
