@@ -7,12 +7,12 @@
  * @package WpPtvBlocks
  */
 
-if (! defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-enum Ptv_Channel_Type: string
-{
+enum Ptv_Channel_Type: string {
+
 	case EService         = 'EService';
 	case WebPage          = 'WebPage';
 	case TelephoneService = 'TelephoneService';
@@ -20,21 +20,18 @@ enum Ptv_Channel_Type: string
 	case ServiceLocation  = 'ServiceLocation';
 
 	/** Label key for Ptv_Lang::label(). */
-	public function label_key(): string
-	{
+	public function label_key(): string {
 		return 'channel_' . $this->value;
 	}
 
 	/** Lower case value for CSS class and accordion group names. */
-	public function css(): string
-	{
-		return strtolower($this->value);
+	public function css(): string {
+		return strtolower( $this->value );
 	}
 
 	/** @return string[] PTV values in default display order, for block attribute defaults. */
-	public static function values(): array
-	{
-		return array_column(self::cases(), 'value');
+	public static function values(): array {
+		return array_column( self::cases(), 'value' );
 	}
 
 	/**
@@ -44,11 +41,10 @@ enum Ptv_Channel_Type: string
 	 * @param string[] $preferred
 	 * @return self[]
 	 */
-	public static function ordered(array $preferred): array
-	{
+	public static function ordered( array $preferred ): array {
 		$order = array();
-		foreach (array_merge(array_map(self::tryFrom(...), $preferred), self::cases()) as $type) {
-			if ($type instanceof self && ! in_array($type, $order, true)) {
+		foreach ( array_merge( array_map( self::tryFrom( ... ), $preferred ), self::cases() ) as $type ) {
+			if ( $type instanceof self && ! in_array( $type, $order, true ) ) {
 				$order[] = $type;
 			}
 		}

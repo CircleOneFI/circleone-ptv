@@ -6,7 +6,7 @@
  * @package WpPtvBlocks
  */
 
-if (! defined('WP_UNINSTALL_PLUGIN')) {
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
@@ -20,13 +20,13 @@ Ptv_Sync::deactivate();
 Ptv_Store::register_post_types();
 Ptv_Store::delete_all();
 
-delete_option(Ptv_Settings::OPTION);
-delete_option(Ptv_Sync::STATE_OPTION);
-delete_option('ptv_last_sync');
-delete_option('ptv_postal_codes');
-delete_option('ptv_codes');
-delete_option('ptv_sync_lock');
-delete_option('ptv_sync_cancel');
+delete_option( Ptv_Settings::OPTION );
+delete_option( Ptv_Sync::STATE_OPTION );
+delete_option( 'ptv_last_sync' );
+delete_option( 'ptv_postal_codes' );
+delete_option( 'ptv_codes' );
+delete_option( 'ptv_sync_lock' );
+delete_option( 'ptv_sync_cancel' );
 
 global $wpdb;
-$wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_ptv_org_%' OR option_name LIKE '_transient_timeout_ptv_org_%'"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_ptv_org_%' OR option_name LIKE '_transient_timeout_ptv_org_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

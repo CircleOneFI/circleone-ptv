@@ -38,7 +38,7 @@ Concurrency rules in `Ptv_Sync`: `work()`, `start()` and `cancel()` run under th
 - PHP 8.4 is the minimum; keep `php -d error_reporting=E_ALL tests/run.php` free of deprecations on 8.5. Every method has a return type (`array|WP_Error` for API results).
 - Sync steps, sync modes and channel types are enums (`Ptv_Sync_Step` with `next($mode)`, `Ptv_Sync_Mode`, `Ptv_Channel_Type` with `ordered()`, `label_key()`, `css()`). The state option and block attributes keep the string values; convert with `from()`/`tryFrom()` at the boundary and treat an unknown channel type as a plain card.
 - No em dashes in text. No commit attribution lines.
-- `composer lint` (PHPCS with WPCS: security, database, i18n and WordPress API rules on the plugin code, tests excluded) must pass; a deliberate exception gets `phpcs:ignore <sniff> -- <reason>`. Composer is a dev tool only, the plugin loads nothing from it. Formatting is not linted yet.
+- WordPress formatting (tabs, spaces inside parentheses, braces on the same line); `composer lint:fix` (phpcbf) applies it. `composer lint` must pass: PHPCS with WordPress-Core formatting for all PHP, and security, database, i18n and WordPress API rules for the plugin code (tests stub WordPress, so only their formatting is checked). A deliberate exception gets `phpcs:ignore <sniff> -- <reason>`. Yoda conditions, the short ternary and the other non-formatting Core sniffs listed in `phpcs.xml.dist` are excluded for now. Composer is a dev tool only, the plugin loads nothing from it.
 - Never commit without explicit approval.
 
 ## Agent skills

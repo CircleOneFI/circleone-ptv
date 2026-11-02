@@ -7,12 +7,12 @@
  * @package WpPtvBlocks
  */
 
-if (! defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-enum Ptv_Sync_Step: string
-{
+enum Ptv_Sync_Step: string {
+
 	case Services      = 'services';
 	case Connections   = 'connections';
 	case Channels      = 'channels';
@@ -27,15 +27,14 @@ enum Ptv_Sync_Step: string
 	 * The step that follows this one in a run of the given mode. Full runs
 	 * have nothing to archive, and incremental runs never delete unseen posts.
 	 */
-	public function next(Ptv_Sync_Mode $mode): self
-	{
+	public function next( Ptv_Sync_Mode $mode ): self {
 		$cases = self::cases();
-		$index = array_search($this, $cases, true);
-		$next  = $cases[min($index + 1, count($cases) - 1)];
-		if ($next === self::Archived && $mode === Ptv_Sync_Mode::Full) {
+		$index = array_search( $this, $cases, true );
+		$next  = $cases[ min( $index + 1, count( $cases ) - 1 ) ];
+		if ( $next === self::Archived && $mode === Ptv_Sync_Mode::Full ) {
 			return self::Translate;
 		}
-		if ($next === self::Cleanup && $mode === Ptv_Sync_Mode::Incremental) {
+		if ( $next === self::Cleanup && $mode === Ptv_Sync_Mode::Incremental ) {
 			return self::Done;
 		}
 		return $next;

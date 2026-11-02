@@ -7,12 +7,12 @@
  * @package WpPtvBlocks
  */
 
-if (! defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-enum Ptv_Sync_Mode: string
-{
+enum Ptv_Sync_Mode: string {
+
 	case Full        = 'full';
 	case Incremental = 'incremental';
 }

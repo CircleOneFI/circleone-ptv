@@ -7,12 +7,12 @@
  * @package WpPtvBlocks
  */
 
-if (! defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-final class Ptv_Codes
-{
+final class Ptv_Codes {
+
 	public const OPTION = 'ptv_codes';
 
 	/** list key => API path */
@@ -27,16 +27,15 @@ final class Ptv_Codes
 	/**
 	 * Name of a code in a language, falling back through PTV languages. Unknown codes return the code.
 	 */
-	public static function name(string $list, string $code, string $lang): string
-	{
-		$all  = get_option(self::OPTION, array());
-		$name = is_array($all) ? ($all[$list][$code] ?? null) : null;
-		if (is_array($name)) {
-			$text = Ptv_Lang::pick_text($name, $lang);
-			if ($text !== '') {
+	public static function name( string $list, string $code, string $lang ): string {
+		$all  = get_option( self::OPTION, array() );
+		$name = is_array( $all ) ? ( $all[ $list ][ $code ] ?? null ) : null;
+		if ( is_array( $name ) ) {
+			$text = Ptv_Lang::pick_text( $name, $lang );
+			if ( $text !== '' ) {
 				return $text;
 			}
-		} elseif (is_string($name) && $name !== '') {
+		} elseif ( is_string( $name ) && $name !== '' ) {
 			return $name;
 		}
 		return $code;
@@ -48,20 +47,18 @@ final class Ptv_Codes
 	 *
 	 * @param string[] $codes
 	 */
-	public static function names(string $list, array $codes, string $lang): string
-	{
+	public static function names( string $list, array $codes, string $lang ): string {
 		$names = array();
-		foreach ($codes as $code) {
-			$names[] = self::name($list, (string) $code, $lang);
+		foreach ( $codes as $code ) {
+			$names[] = self::name( $list, (string) $code, $lang );
 		}
-		return implode(', ', array_unique($names));
+		return implode( ', ', array_unique( $names ) );
 	}
 
 	/** Whether a code has a stored name. */
-	public static function known(string $list, string $code): bool
-	{
-		$all = get_option(self::OPTION, array());
-		return is_array($all) && ! empty($all[$list][$code]);
+	public static function known( string $list, string $code ): bool {
+		$all = get_option( self::OPTION, array() );
+		return is_array( $all ) && ! empty( $all[ $list ][ $code ] );
 	}
 
 	/**
@@ -69,41 +66,38 @@ final class Ptv_Codes
 	 *
 	 * @param array<string, string>|string $name Language map or plain string.
 	 */
-	public static function put(string $list, string $code, $name): void
-	{
-		$all = get_option(self::OPTION, array());
-		if (! is_array($all)) {
+	public static function put( string $list, string $code, $name ): void {
+		$all = get_option( self::OPTION, array() );
+		if ( ! is_array( $all ) ) {
 			$all = array();
 		}
-		$all[$list][$code] = $name;
-		update_option(self::OPTION, $all, false);
+		$all[ $list ][ $code ] = $name;
+		update_option( self::OPTION, $all, false );
 	}
 
 	/**
 	 * Replace one list with API items ({code, name: {fi: ..}}).
 	 */
-	public static function store_list(string $list, array $items): int
-	{
+	public static function store_list( string $list, array $items ): int {
 		$map = array();
-		foreach ($items as $item) {
-			if (is_array($item) && ! empty($item['code']) && ! empty($item['name'])) {
-				$map[(string) $item['code']] = $item['name'];
+		foreach ( $items as $item ) {
+			if ( is_array( $item ) && ! empty( $item['code'] ) && ! empty( $item['name'] ) ) {
+				$map[ (string) $item['code'] ] = $item['name'];
 			}
 		}
-		$all = get_option(self::OPTION, array());
-		if (! is_array($all)) {
+		$all = get_option( self::OPTION, array() );
+		if ( ! is_array( $all ) ) {
 			$all = array();
 		}
-		$all[$list]      = $map;
+		$all[ $list ]    = $map;
 		$all['_updated'] = time();
-		update_option(self::OPTION, $all, false);
-		return count($map);
+		update_option( self::OPTION, $all, false );
+		return count( $map );
 	}
 
-	public static function updated_at(): int
-	{
-		$all = get_option(self::OPTION, array());
-		return is_array($all) ? (int) ($all['_updated'] ?? 0) : 0;
+	public static function updated_at(): int {
+		$all = get_option( self::OPTION, array() );
+		return is_array( $all ) ? (int) ( $all['_updated'] ?? 0 ) : 0;
 	}
 
 	/**
@@ -111,22 +105,27 @@ final class Ptv_Codes
 	 *
 	 * @return array<string, int>|WP_Error
 	 */
-	public static function fetch_all(Ptv_Api_Client $client): array|WP_Error
-	{
+	public static function fetch_all( Ptv_Api_Client $client ): array|WP_Error {
 		$counts = array();
-		foreach (self::LISTS as $list => $path) {
+		foreach ( self::LISTS as $list => $path ) {
 			$items = array();
 			$page  = 1;
 			do {
-				$result = $client->get($path, array('page' => $page, 'pageSize' => 100));
-				if (is_wp_error($result)) {
+				$result = $client->get(
+					$path,
+					array(
+						'page'     => $page,
+						'pageSize' => 100,
+					)
+				);
+				if ( is_wp_error( $result ) ) {
 					return $result;
 				}
-				$items = array_merge($items, (array) ($result['items'] ?? array()));
-				$total = (int) ($result['totalPages'] ?? 1);
-				$page++;
-			} while ($page <= $total);
-			$counts[$list] = self::store_list($list, $items);
+				$items = array_merge( $items, (array) ( $result['items'] ?? array() ) );
+				$total = (int) ( $result['totalPages'] ?? 1 );
+				++$page;
+			} while ( $page <= $total );
+			$counts[ $list ] = self::store_list( $list, $items );
 		}
 		return $counts;
 	}

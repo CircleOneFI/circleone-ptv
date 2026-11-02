@@ -11,17 +11,16 @@
  * @package WpPtvBlocks
  */
 
-if (! defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-final class Ptv_Capabilities
-{
-	private const DENIED = array('edit_post', 'delete_post');
+final class Ptv_Capabilities {
 
-	public static function register(): void
-	{
-		add_filter('map_meta_cap', array(self::class, 'map_meta_cap'), 10, 4);
+	private const DENIED = array( 'edit_post', 'delete_post' );
+
+	public static function register(): void {
+		add_filter( 'map_meta_cap', array( self::class, 'map_meta_cap' ), 10, 4 );
 	}
 
 	/**
@@ -29,12 +28,11 @@ final class Ptv_Capabilities
 	 * @param array    $args Post id first.
 	 * @return string[]
 	 */
-	public static function map_meta_cap(array $caps, string $cap, int $user_id, array $args): array
-	{
-		if (! in_array($cap, self::DENIED, true) || empty($args[0])) {
+	public static function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
+		if ( ! in_array( $cap, self::DENIED, true ) || empty( $args[0] ) ) {
 			return $caps;
 		}
-		$type = get_post_type((int) $args[0]);
-		return in_array($type, array(Ptv_Store::CPT_SERVICE, Ptv_Store::CPT_CHANNEL, Ptv_Store::CPT_GD), true) ? array('do_not_allow') : $caps;
+		$type = get_post_type( (int) $args[0] );
+		return in_array( $type, array( Ptv_Store::CPT_SERVICE, Ptv_Store::CPT_CHANNEL, Ptv_Store::CPT_GD ), true ) ? array( 'do_not_allow' ) : $caps;
 	}
 }
