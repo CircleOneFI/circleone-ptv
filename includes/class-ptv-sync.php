@@ -430,17 +430,43 @@ final class Ptv_Sync {
 	 * lock was taken over as stale) sets $lost: nothing may be saved over it.
 	 */
 	private static function interrupted( array &$state, bool &$lost ): bool {
-		$stored = self::fresh_state();
-		if ( ( $stored['run'] ?? '' ) !== ( $state['run'] ?? '' ) || ( $stored['status'] ?? '' ) !== 'running' ) {
+		$run = (string) ( $state['run'] ?? '' );
+		if ( self::run_lost( $run ) ) {
 			$lost = true;
-			Ptv_Logger::log( 'Worker stopped: the run was cancelled or replaced by another process.', array( 'run' => $state['run'] ?? '-' ) );
+			Ptv_Logger::log( 'Worker stopped: the run was cancelled or replaced by another process.', array( 'run' => $run ?: '-' ) );
 			return true;
 		}
-		if ( (string) self::fresh_option( self::CANCEL_OPTION, '' ) === (string) ( $state['run'] ?? '' ) ) {
+		if ( self::cancel_requested( $run ) ) {
 			self::mark_cancelled( $state );
 			return true;
 		}
 		return false;
+	}
+
+	/** Whether the stored state is no longer this run, running. */
+	private static function run_lost( string $run ): bool {
+		$stored = self::fresh_state();
+		return ( $stored['run'] ?? '' ) !== $run || ( $stored['status'] ?? '' ) !== 'running';
+	}
+
+	private static function cancel_requested( string $run ): bool {
+		return (string) self::fresh_option( self::CANCEL_OPTION, '' ) === $run;
+	}
+
+	/**
+	 * The translator's check before each DeepL request: one entity can make a
+	 * request per connection and language, so the batch limits and a cancel
+	 * or takeover are checked inside it too. Sets $stop for the worker loop.
+	 */
+	private static function translation_stop_check( bool &$stop, Ptv_Api_Client $client, Ptv_Translator $translator, int $max_requests, int $deadline, string $run ): Closure {
+		return static function () use ( &$stop, $client, $translator, $max_requests, $deadline, $run ): bool {
+			$stop = $stop
+				|| $client->request_count() + $translator->requests() >= $max_requests
+				|| self::now() >= $deadline
+				|| self::run_lost( $run )
+				|| self::cancel_requested( $run );
+			return $stop;
+		};
 	}
 
 	private static function work_locked( int $max_requests, int $deadline ): void {
@@ -460,6 +486,7 @@ final class Ptv_Sync {
 		$mode       = self::mode( $state );
 
 		$checked = 0; // requests made when the run was last checked for a cancel or a takeover
+		$stop    = false; // set by the translator's stop check inside a step
 		try {
 			while ( ( $state['status'] ?? '' ) === 'running' ) {
 				$used = $client->request_count() + ( $translator ? $translator->requests() : 0 );
@@ -483,6 +510,7 @@ final class Ptv_Sync {
 						self::advance( $state, $step->next( $mode ) );
 						continue;
 					}
+					$translator->stop_when( self::translation_stop_check( $stop, $client, $translator, $max_requests, $deadline, (string) $state['run'] ) );
 				}
 				$done = match ( $step ) {
 					Ptv_Sync_Step::Services      => self::step_services( $state, $client ),
@@ -501,6 +529,9 @@ final class Ptv_Sync {
 					}
 					self::advance( $state, $step->next( $mode ) );
 				}
+				if ( $stop ) {
+					break; // a cancel or takeover is acted on below
+				}
 			}
 		} catch ( Throwable $e ) {
 			++$state['errors'];
@@ -516,8 +547,7 @@ final class Ptv_Sync {
 		if ( ! $lost && ( $state['status'] ?? '' ) === 'running' ) {
 			self::interrupted( $state, $lost );
 		} elseif ( ! $lost ) {
-			$stored = self::fresh_state();
-			$lost   = ( $stored['run'] ?? '' ) !== ( $state['run'] ?? '' ) || ( $stored['status'] ?? '' ) !== 'running';
+			$lost = self::run_lost( (string) ( $state['run'] ?? '' ) );
 		}
 		if ( ! $lost ) {
 			self::save_state( $state );
@@ -1047,6 +1077,9 @@ final class Ptv_Sync {
 		}
 		[$post_type, $post_id] = $item;
 		$result                = $translator->translate_entity( $post_type, (int) $post_id, $languages );
+		if ( is_wp_error( $result ) && $result->get_error_code() === Ptv_Translator::INTERRUPTED ) {
+			return false; // the worker stops here; the same entity resumes next batch with its finished parts stored
+		}
 		if ( is_wp_error( $result ) ) {
 			self::log( $state, sprintf( 'Translate (%s #%d): %s', $post_type, $post_id, $result->get_error_message() ) );
 			if ( in_array( $result->get_error_code(), array( 'ptv_mt_budget', 'ptv_mt_unavailable', 'pll_deepl_quota_exceeded', 'pll_deepl_authentication_failure' ), true ) ) {

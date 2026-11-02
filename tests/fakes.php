@@ -241,8 +241,13 @@ final class Fake_Deepl_Client {
 
 	/** @var array<int, string[]> Strings per translate() call. */
 	public array $batches = array();
+	/** Runs inside each translate() call with its 1-based number, as if time passed or another process acted meanwhile. */
+	public ?Closure $during = null;
 
 	public function translate( Translations $translations, $target, $source = null ) {
+		if ( $this->during ) {
+			( $this->during )( count( $this->batches ) + 1 );
+		}
 		$batch = array();
 		foreach ( $translations->entries as $entry ) {
 			$batch[]             = $entry->singular;
@@ -276,6 +281,10 @@ final class Translator_With_Fake_Deepl extends Ptv_Translator {
 				return $this->client;
 			}
 		};
+	}
+
+	public static function is_available(): bool {
+		return true;
 	}
 
 	public static function target_languages(): array {

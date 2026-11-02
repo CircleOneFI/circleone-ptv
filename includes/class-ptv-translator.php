@@ -31,6 +31,9 @@ class Ptv_Translator {
 
 	public const CONNECTION = 'connection';
 
+	/** Error code of a translation paused by the stop check before a DeepL request. */
+	public const INTERRUPTED = 'ptv_mt_interrupted';
+
 	/** Transient that caches DeepL usage so the admin page does not call DeepL on every load. */
 	public const USAGE_TRANSIENT = 'ptv_deepl_usage';
 
@@ -117,6 +120,9 @@ class Ptv_Translator {
 
 	protected readonly ?WP_Error $unavailable;
 
+	/** Asked before every DeepL request of an entity; true pauses the entity. */
+	private ?Closure $should_stop = null;
+
 	public function __construct( ?int $budget = null ) {
 		$this->budget      = $budget ?? (int) Ptv_Settings::get( 'translation_char_budget' );
 		$this->service     = self::active_service();
@@ -127,6 +133,15 @@ class Ptv_Translator {
 
 	public static function is_available(): bool {
 		return self::active_service() !== null;
+	}
+
+	/**
+	 * Check to run before every DeepL request of translate_entity(). When it
+	 * returns true the entity stops with an INTERRUPTED error; what was already
+	 * translated is stored, so the next call sends only the rest.
+	 */
+	public function stop_when( ?Closure $check ): void {
+		$this->should_stop = $check;
 	}
 
 	/** @return object|null Service_Interface instance when Polylang Pro MT is enabled. */
@@ -564,6 +579,9 @@ class Ptv_Translator {
 			$sent = array_sum( array_map( static fn( $p ) => mb_strlen( $p[1] ), $pending ) );
 			if ( $this->budget > 0 && $this->chars_used + $sent > $this->budget ) {
 				return new WP_Error( 'ptv_mt_budget', sprintf( 'Translation budget exhausted (%d of %d characters used).', $this->chars_used, $this->budget ) );
+			}
+			if ( $this->should_stop && ( $this->should_stop )() ) {
+				return new WP_Error( self::INTERRUPTED, 'Translation paused before the next DeepL request.' );
 			}
 			$translated = $this->translate_strings( array_map( static fn( $p ) => $p[1], array_values( $pending ) ), $source, $target );
 			if ( is_wp_error( $translated ) ) {

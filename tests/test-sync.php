@@ -403,3 +403,112 @@ test(
 		assert_same( 2, $client->request_count(), 'the old worker stops and does not work on the new run' );
 	}
 );
+
+/**
+ * Sync setup for one service with $count connections that each need their
+ * own DeepL call, translated by the real translator logic. Every DeepL call
+ * takes $seconds on the test clock; $during(call) runs inside it, numbered
+ * across the whole run. Returns the DeepL stand-ins, one per translator.
+ *
+ * @return ArrayObject<int, Fake_Deepl_Client>
+ */
+function slow_connection_translations( int $count, int $seconds, ?callable $during = null ): ArrayObject {
+	$connections = array();
+	$channels    = array();
+	for ( $i = 1; $i <= $count; $i++ ) {
+		$connection                        = connection( 'svc-1', "ch-$i" );
+		$connection['languageVersions']    = array( 'fi' => array( 'description' => "Liitos $i." ) );
+		$connections[]                     = $connection;
+		$channel                           = channel( "ch-$i" );
+		$channel['languageVersions']['uk'] = array( 'name' => 'Канал' ); // PTV's own version: the channel needs no DeepL
+		$channels[]                        = $channel;
+	}
+	sync_setup(
+		array(
+			'service/search'         => page( array( service( 'svc-1', 'Kirjasto' ) ) ),
+			'connection/search'      => page( $connections ),
+			'service-channel/search' => page( $channels ),
+		)
+	);
+	update_option( 'ptv_labels_uk', Ptv_Lang::label_set( 'en' ) ); // labels cached, only entity text goes to DeepL
+	$deepls                       = new ArrayObject();
+	$calls                        = 0;
+	Ptv_Sync::$translator_factory = static function ( ?int $budget ) use ( $deepls, $seconds, $during, &$calls ): Ptv_Translator {
+		$translator                = new Translator_With_Fake_Deepl( $budget );
+		$translator->deepl->during = static function () use ( $seconds, $during, &$calls ): void {
+			$GLOBALS['ptv_test_now'] += $seconds;
+			++$calls;
+			if ( $during ) {
+				$during( $calls );
+			}
+		};
+		$deepls[]                  = $translator->deepl;
+		return $translator;
+	};
+	return $deepls;
+}
+
+/** @return string[] Every string sent to DeepL, in order. */
+function deepl_sent( ArrayObject $deepls ): array {
+	$sent = array();
+	foreach ( $deepls as $deepl ) {
+		foreach ( $deepl->batches as $batch ) {
+			array_push( $sent, ...$batch );
+		}
+	}
+	return $sent;
+}
+
+test(
+	'sync: the time limit is checked between the DeepL calls of one entity, and the entity resumes',
+	function () {
+		$deepls = slow_connection_translations( 10, 25 );
+		Ptv_Sync::start( Ptv_Sync_Mode::Full );
+		Ptv_Sync::tick();
+
+		$expected = intdiv( Ptv_Sync::BATCH_TIME_LIMIT, 25 ) + 1; // the call that crosses the limit is the last one started
+		assert_same( $expected, count( deepl_sent( $deepls ) ), 'no DeepL call started after the time limit' );
+		$state = Ptv_Sync::state();
+		assert_same( 'running', $state['status'] );
+		assert_same( 'translate', $state['step'] );
+		assert_same( 0, $state['translate_index'], 'the unfinished service is resumed, not skipped' );
+		assert_same( 0, $state['errors'], 'a pause is not an error' );
+		$pid = Ptv_Store::find_post_id( Ptv_Store::CPT_SERVICE, 'svc-1' );
+		assert_same( $expected - 1, count( Ptv_Store::get_mt( $pid )['uk']['connections'] ?? array() ), 'finished connection translations stored' );
+
+		for ( $i = 0; $i < 20 && Ptv_Sync::is_running(); $i++ ) {
+			Ptv_Sync::tick();
+		}
+		assert_same( 'finished', Ptv_Sync::state()['status'] );
+		$sent = deepl_sent( $deepls );
+		assert_same( 11, count( $sent ), 'the service name and ten connections, each sent once' );
+		assert_same( $sent, array_values( array_unique( $sent ) ), 'nothing paid for twice' );
+		assert_same( 10, count( Ptv_Store::get_mt( $pid )['uk']['connections'] ) );
+		assert_same( 1, Ptv_Sync::state()['counts']['translated'] );
+	}
+);
+
+test(
+	'sync: a cancel during a DeepL call stops the remaining calls of the entity',
+	function () {
+		$deepls = slow_connection_translations(
+			10,
+			1,
+			static function ( int $call ): void {
+				if ( $call === 2 ) {
+					Ptv_Sync::cancel(); // the admin button, while this worker holds the lock
+				}
+			}
+		);
+		Ptv_Sync::start( Ptv_Sync_Mode::Full, false );
+		Ptv_Sync::run_to_completion();
+
+		assert_same( 2, count( deepl_sent( $deepls ) ), 'no DeepL call started after the cancel' );
+		$state = Ptv_Sync::state();
+		assert_same( 'cancelled', $state['status'] );
+		assert_contains( 'Sync cancelled by user.', implode( "\n", $state['log'] ) );
+		$pid = Ptv_Store::find_post_id( Ptv_Store::CPT_SERVICE, 'svc-1' );
+		assert_same( 'UK:Kirjasto', Ptv_Store::get_mt( $pid )['uk']['fields']['name'] ?? null, 'paid translations kept' );
+		assert_same( false, get_option( Ptv_Sync::CANCEL_OPTION, false ), 'cancel request consumed' );
+	}
+);
