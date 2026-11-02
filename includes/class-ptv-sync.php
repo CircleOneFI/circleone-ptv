@@ -401,7 +401,7 @@ final class Ptv_Sync
 			return null; // held, or released just now: try again later
 		}
 		global $wpdb;
-		$taken = $wpdb->query($wpdb->prepare(
+		$taken = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- compare-and-swap on the lock row, the option cache would hide other processes
 			"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
 			(string) $now,
 			self::LOCK_OPTION,
@@ -414,7 +414,7 @@ final class Ptv_Sync
 	private static function insert_lock(int $value): bool
 	{
 		global $wpdb;
-		$inserted = $wpdb->query($wpdb->prepare(
+		$inserted = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- only INSERT IGNORE creates the lock atomically
 			"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
 			self::LOCK_OPTION,
 			(string) $value
@@ -427,7 +427,7 @@ final class Ptv_Sync
 	private static function release_lock(int $value): void
 	{
 		global $wpdb;
-		$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK_OPTION, (string) $value));
+		$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK_OPTION, (string) $value)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- atomic release of our own lock
 		self::forget_option(self::LOCK_OPTION);
 	}
 

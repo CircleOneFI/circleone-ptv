@@ -35,7 +35,7 @@ final class Ptv_Logger
 		}
 		if (defined('PTV_LOG_FILE')) {
 			self::$resolved = (string) PTV_LOG_FILE;
-		} elseif (is_dir(self::SERAVO_LOG_DIR) && is_writable(self::SERAVO_LOG_DIR)) {
+		} elseif (is_dir(self::SERAVO_LOG_DIR) && is_writable(self::SERAVO_LOG_DIR)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- WP_Filesystem may need credentials; the log must never prompt
 			self::$resolved = self::SERAVO_LOG_DIR . '/ptv-sync.log';
 		} else {
 			self::$resolved = '';
@@ -69,7 +69,7 @@ final class Ptv_Logger
 				wp_mkdir_p($dir);
 			}
 			// Silence permission errors; fall through to error_log below if the write fails.
-			if (@file_put_contents($file, $line . "\n", FILE_APPEND | LOCK_EX) !== false) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if (@file_put_contents($file, $line . "\n", FILE_APPEND | LOCK_EX) !== false) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- an atomic append (LOCK_EX), which WP_Filesystem lacks; a failed write falls back to error_log()
 				return;
 			}
 		}
@@ -91,6 +91,7 @@ final class Ptv_Logger
 		if ($size === false || $size === 0) {
 			return array();
 		}
+		// phpcs:disable WordPress.WP.AlternativeFunctions -- reads only the end of a possibly large log, which WP_Filesystem cannot do
 		$handle = fopen($file, 'rb');
 		if (! $handle) {
 			return array();
@@ -105,6 +106,7 @@ final class Ptv_Logger
 			$data = fread($handle, $read) . $data;
 		}
 		fclose($handle);
+		// phpcs:enable
 		$all = explode("\n", rtrim($data, "\n"));
 		return array_slice($all, -$lines);
 	}

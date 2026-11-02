@@ -129,10 +129,11 @@ final class Ptv_Admin
 		} elseif (! empty($last['finished_at']) && (time() - (int) $last['finished_at']) > 2 * DAY_IN_SECONDS && Ptv_Settings::get('sync_enabled')) {
 			printf(
 				'<div class="notice notice-warning"><p>%s</p></div>',
+				/* translators: %s: date and time of the last sync */
 				esc_html(sprintf(__('PTV-sisältöä ei ole synkronoitu sitten %s. Tarkista WP-Cron.', 'wp-ptv-blocks'), wp_date('j.n.Y H:i', (int) $last['finished_at'])))
 			);
 		}
-		if ($on_own_page && isset($_GET['settings-updated'])) {
+		if ($on_own_page && isset($_GET['settings-updated'])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only chooses which notice to show
 			$check = get_transient('ptv_key_check');
 			if ($check === 'ok') {
 				printf('<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html__('API-avain hyväksyttiin valitussa ympäristössä.', 'wp-ptv-blocks'));
@@ -140,7 +141,7 @@ final class Ptv_Admin
 				printf('<div class="notice notice-error"><p>%s %s</p></div>', esc_html__('API-avain hylättiin:', 'wp-ptv-blocks'), esc_html($check));
 			}
 		}
-		if ($on_own_page && isset($_GET['ptv_msg'])) {
+		if ($on_own_page && isset($_GET['ptv_msg'])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only chooses which notice to show
 			$messages = array(
 				'started'   => array('success', __('Synkronointi käynnistetty. Se jatkuu taustalla, jos se ei ehtinyt valmistua.', 'wp-ptv-blocks')),
 				'running'   => array('warning', __('Synkronointi on jo käynnissä.', 'wp-ptv-blocks')),
@@ -148,7 +149,7 @@ final class Ptv_Admin
 				'cancelling' => array('info', __('Peruutus pyydetty. Käynnissä oleva synkronointi pysähtyy ennen seuraavaa rajapintapyyntöä.', 'wp-ptv-blocks')),
 				'notconf'   => array('error', __('Täytä ensin API-avain ja vähintään yksi organisaatio tai palvelukokonaisuus.', 'wp-ptv-blocks')),
 			);
-			$key = sanitize_key((string) $_GET['ptv_msg']);
+			$key = sanitize_key(wp_unslash((string) $_GET['ptv_msg'])); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only chooses which notice to show
 			if (isset($messages[$key])) {
 				printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($messages[$key][0]), esc_html($messages[$key][1]));
 			}
@@ -228,6 +229,7 @@ final class Ptv_Admin
 							$status = (string) ($state['status'] ?? 'idle');
 							echo esc_html($status);
 							if ($status === 'running') {
+								/* translators: %d: number of API requests */
 								printf(' (%s, %s)', esc_html((string) ($state['step'] ?? '')), esc_html(sprintf(__('%d pyyntöä', 'wp-ptv-blocks'), (int) ($state['requests'] ?? 0))));
 							}
 							?>
@@ -243,6 +245,7 @@ final class Ptv_Admin
 								printf(
 									' &middot; %s',
 									esc_html(sprintf(
+										/* translators: 1: services, 2: connections, 3: channels, 4: general descriptions, 5: machine translated */
 										__('%1$d palvelua, %2$d liitosta, %3$d kanavaa, %4$d pohjakuvausta, %5$d käännettyä', 'wp-ptv-blocks'),
 										(int) ($c['services'] ?? 0),
 										(int) ($c['connections'] ?? 0),
@@ -252,6 +255,7 @@ final class Ptv_Admin
 									))
 								);
 								if (! empty($last['full_started_at'])) {
+									/* translators: %s: date and time of the last full sync */
 									printf(' &middot; %s', esc_html(sprintf(__('viimeisin täysi %s', 'wp-ptv-blocks'), wp_date('j.n.Y H:i', (int) $last['full_started_at']))));
 								}
 							} else {
@@ -265,6 +269,7 @@ final class Ptv_Admin
 						<td>
 							<?php
 							printf(
+								/* translators: 1: services, 2: service channels, 3: general descriptions */
 								esc_html__('%1$d palvelua, %2$d asiointikanavaa, %3$d pohjakuvausta', 'wp-ptv-blocks'),
 								(int) Ptv_Store::count(Ptv_Store::CPT_SERVICE),
 								(int) Ptv_Store::count(Ptv_Store::CPT_CHANNEL),
@@ -294,6 +299,7 @@ final class Ptv_Admin
 								echo esc_html($usage->get_error_message());
 							} else {
 								printf(
+									/* translators: 1: characters used, 2: character limit, 3: site languages */
 									esc_html__('Käytössä. DeepL-kiintiö: %1$s / %2$s merkkiä. Sivuston kielet: %3$s.', 'wp-ptv-blocks'),
 									esc_html(number_format_i18n((int) ($usage['character_count'] ?? 0))),
 									esc_html(number_format_i18n((int) ($usage['character_limit'] ?? 0))),

@@ -68,6 +68,7 @@ function wp_cache_delete($key, $group = '') { return true; }
 function delete_option($key) { unset($GLOBALS['ptv_test_options'][$key]); return true; }
 function add_option($key, $value, $deprecated = '', $autoload = null) { if (array_key_exists($key, $GLOBALS['ptv_test_options'])) { return false; } $GLOBALS['ptv_test_options'][$key] = $value; return true; }
 function sanitize_email($email) { return trim((string) $email); }
+function wp_unslash($v) { return is_string($v) ? stripslashes($v) : $v; }
 function delete_transient($key) { unset($GLOBALS['ptv_test_options']['_t_' . $key]); return true; }
 function wp_generate_password($len = 12, $special = true) { return substr(md5((string) mt_rand()), 0, $len); }
 function get_bloginfo($show = '') { return 'Testisivusto'; }

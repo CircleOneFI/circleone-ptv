@@ -214,7 +214,7 @@ class Ptv_Translator
 		if (! $types) {
 			return array();
 		}
-		$rows = $wpdb->get_col($wpdb->prepare(
+		$rows = $wpdb->get_col($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one scan of post_content per sync run, which WP_Query cannot filter
 			"SELECT post_content FROM {$wpdb->posts} WHERE post_status IN ('publish','private','future') AND post_type IN (" . implode(',', array_fill(0, count($types), '%s')) . ') AND (post_content LIKE %s OR post_content LIKE %s)',
 			...array_merge($types, array('%' . $wpdb->esc_like('wp:ptv/service') . '%', '%' . $wpdb->esc_like('wp:block ') . '%'))
 		));
@@ -228,7 +228,7 @@ class Ptv_Translator
 		while ($pending = array_diff_key($refs, $seen)) {
 			$seen += $pending;
 			$batch = array_map('intval', array_keys($pending));
-			$rows  = $wpdb->get_col($wpdb->prepare(
+			$rows  = $wpdb->get_col($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- synced patterns referenced by the posts above
 				"SELECT post_content FROM {$wpdb->posts} WHERE post_type IN ('wp_block') AND post_status IN ('publish') AND ID IN (" . implode(',', array_fill(0, count($batch), '%d')) . ')',
 				...$batch
 			));

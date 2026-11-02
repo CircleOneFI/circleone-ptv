@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<ruleset name="wp-ptv-blocks">
+	<description>WordPress Coding Standards for wp-ptv-blocks: security, database, i18n and WordPress API rules for the plugin code. Tests stub WordPress on purpose and are not checked.</description>
+
+	<file>wp-ptv-blocks.php</file>
+	<file>uninstall.php</file>
+	<file>includes</file>
+	<file>src</file>
+
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="sp"/>
+
+	<config name="minimum_wp_version" value="6.7"/>
+
+	<rule ref="WordPress.Security"/>
+	<rule ref="WordPress.DB">
+		<!-- PTV posts are looked up by post meta and post_name by design; the data is small. -->
+		<exclude name="WordPress.DB.SlowDBQuery"/>
+	</rule>
+	<rule ref="WordPress.DateTime"/>
+	<rule ref="WordPress.WP"/>
+	<rule ref="WordPress.PHP">
+		<exclude name="WordPress.PHP.YodaConditions"/>
+	</rule>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="wp-ptv-blocks"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="ptv"/>
+			</property>
+		</properties>
+		<!-- ptv is the plugin's prefix everywhere; renaming it is not worth the churn. -->
+		<exclude name="WordPress.NamingConventions.PrefixAllGlobals.ShortPrefixPassed"/>
+	</rule>
+</ruleset>
