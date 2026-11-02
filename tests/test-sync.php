@@ -50,6 +50,24 @@ test('sync: a stale lock is taken over', function () {
 	assert_same(false, get_option(Ptv_Sync::LOCK_OPTION, false), 'lock released after work');
 });
 
+test('sync: of two workers that see the same stale lock, only one takes it over', function () {
+	$client = sync_setup(array('service/search' => page(array(service('svc-1')))));
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
+	$stale = time() - 2 * Ptv_Sync::LOCK_TIMEOUT;
+	update_option(Ptv_Sync::LOCK_OPTION, $stale);
+	$other = (string) (time() + 1);
+	$GLOBALS['ptv_test_after_read'][Ptv_Sync::LOCK_OPTION] = static function ($value) use ($stale, $other): bool {
+		if ((int) $value !== $stale) {
+			return false;
+		}
+		$GLOBALS['ptv_test_options'][Ptv_Sync::LOCK_OPTION] = $other; // the other worker takes it over first
+		return true;
+	};
+	Ptv_Sync::tick();
+	assert_same(0, $client->request_count(), 'this worker does not work');
+	assert_same($other, (string) get_option(Ptv_Sync::LOCK_OPTION), 'the other worker keeps its lock');
+});
+
 test('sync: a cancelled run is not resumed by a late tick', function () {
 	sync_setup(array('service/search' => page(array(service('svc-1')))));
 	Ptv_Sync::start(Ptv_Sync_Mode::Full);

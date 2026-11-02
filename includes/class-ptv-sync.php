@@ -133,13 +133,19 @@ final class Ptv_Sync
 
 	private static function fresh_option(string $name, mixed $default = false): mixed
 	{
+		self::forget_option($name);
+		return get_option($name, $default);
+	}
+
+	/** Drop this request's cached view of an option, so the next read goes to the database. */
+	private static function forget_option(string $name): void
+	{
 		wp_cache_delete($name, 'options');
 		$notoptions = wp_cache_get('notoptions', 'options');
 		if (is_array($notoptions) && isset($notoptions[$name])) {
 			unset($notoptions[$name]);
 			wp_cache_set('notoptions', $notoptions, 'options');
 		}
-		return get_option($name, $default);
 	}
 
 	public static function is_running(): bool
@@ -379,7 +385,8 @@ final class Ptv_Sync
 	 * can get it. add_option() is not enough: it trusts this request's option
 	 * cache and then runs INSERT ... ON DUPLICATE KEY UPDATE, which overwrites
 	 * a lock another process created. A lock older than LOCK_TIMEOUT belongs
-	 * to a worker that died and is taken over.
+	 * to a worker that died and is taken over with a compare-and-swap UPDATE,
+	 * so of several processes that saw the same stale lock only one gets it.
 	 *
 	 * @return int|null The lock value (its creation time), needed to release it; null when held.
 	 */
@@ -389,12 +396,19 @@ final class Ptv_Sync
 		if (self::insert_lock($now)) {
 			return $now;
 		}
-		$held = (int) self::fresh_option(self::LOCK_OPTION, 0);
-		if ($held > 0 && ($now - $held) < self::LOCK_TIMEOUT) {
-			return null;
+		$held = (string) self::fresh_option(self::LOCK_OPTION, '');
+		if ($held === '' || ($now - (int) $held) < self::LOCK_TIMEOUT) {
+			return null; // held, or released just now: try again later
 		}
-		delete_option(self::LOCK_OPTION);
-		return self::insert_lock($now) ? $now : null;
+		global $wpdb;
+		$taken = $wpdb->query($wpdb->prepare(
+			"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
+			(string) $now,
+			self::LOCK_OPTION,
+			$held
+		));
+		self::forget_option(self::LOCK_OPTION);
+		return $taken === 1 ? $now : null;
 	}
 
 	private static function insert_lock(int $value): bool
@@ -405,16 +419,16 @@ final class Ptv_Sync
 			self::LOCK_OPTION,
 			(string) $value
 		));
-		self::fresh_option(self::LOCK_OPTION); // drop this request's cached view of the row
+		self::forget_option(self::LOCK_OPTION);
 		return $inserted === 1;
 	}
 
 	/** Release only our own lock: a stale one may have been taken over by another process meanwhile. */
 	private static function release_lock(int $value): void
 	{
-		if ((int) self::fresh_option(self::LOCK_OPTION, 0) === $value) {
-			delete_option(self::LOCK_OPTION);
-		}
+		global $wpdb;
+		$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK_OPTION, (string) $value));
+		self::forget_option(self::LOCK_OPTION);
 	}
 
 	/**

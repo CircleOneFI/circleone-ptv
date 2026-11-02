@@ -25,7 +25,19 @@ function esc_html__($text, $domain = null) { return esc_html($text); }
 function sanitize_title($t) { return strtolower(preg_replace('/[^a-z0-9-]+/i', '-', (string) $t)); }
 function determine_locale() { return $GLOBALS['ptv_test_locale']; }
 function get_locale() { return $GLOBALS['ptv_test_locale']; }
-function get_option($key, $default = false) { return $GLOBALS['ptv_test_options'][$key] ?? $default; }
+/**
+ * $GLOBALS['ptv_test_after_read'][$key]($value), when set, runs right after
+ * a read of that option, as another process acting between this read and
+ * the next write. It stays until it returns true.
+ */
+function get_option($key, $default = false)
+{
+	$value = $GLOBALS['ptv_test_options'][$key] ?? $default;
+	if (isset($GLOBALS['ptv_test_after_read'][$key]) && ($GLOBALS['ptv_test_after_read'][$key])($value)) {
+		unset($GLOBALS['ptv_test_after_read'][$key]);
+	}
+	return $value;
+}
 function update_option($key, $value, $autoload = null) { $GLOBALS['ptv_test_options'][$key] = $value; return true; }
 function get_transient($key) { return $GLOBALS['ptv_test_options']['_t_' . $key] ?? false; }
 function set_transient($key, $value, $ttl = 0) { $GLOBALS['ptv_test_options']['_t_' . $key] = $value; return true; }
@@ -106,17 +118,37 @@ class Ptv_Test_Wpdb
 			return is_int($arg) ? (string) $arg : "'" . addslashes((string) $arg) . "'";
 		}, $query);
 	}
-	/** Understands only INSERT IGNORE into the options table, backed by the option stubs: 1 row inserted or 0 when the name exists. */
+	/**
+	 * Understands INSERT IGNORE, compare-and-swap UPDATE and conditional
+	 * DELETE of one row in the options table, backed by the option stubs.
+	 * Returns the number of rows changed; values compare as strings, like
+	 * MySQL compares option_value.
+	 */
 	public function query($sql)
 	{
-		if (! preg_match("/^INSERT IGNORE INTO wp_options \\(option_name, option_value, autoload\\) VALUES \\('([^']*)', '([^']*)'/", (string) $sql, $m)) {
-			return false;
+		$o = &$GLOBALS['ptv_test_options'];
+		if (preg_match("/^INSERT IGNORE INTO wp_options \\(option_name, option_value, autoload\\) VALUES \\('([^']*)', '([^']*)'/", (string) $sql, $m)) {
+			if (array_key_exists($m[1], $o)) {
+				return 0;
+			}
+			$o[$m[1]] = $m[2];
+			return 1;
 		}
-		if (array_key_exists($m[1], $GLOBALS['ptv_test_options'])) {
-			return 0;
+		if (preg_match("/^UPDATE wp_options SET option_value = '([^']*)' WHERE option_name = '([^']*)' AND option_value = '([^']*)'/", (string) $sql, $m)) {
+			if (! array_key_exists($m[2], $o) || (string) $o[$m[2]] !== $m[3]) {
+				return 0;
+			}
+			$o[$m[2]] = $m[1];
+			return 1;
 		}
-		$GLOBALS['ptv_test_options'][$m[1]] = $m[2];
-		return 1;
+		if (preg_match("/^DELETE FROM wp_options WHERE option_name = '([^']*)' AND option_value = '([^']*)'/", (string) $sql, $m)) {
+			if (! array_key_exists($m[1], $o) || (string) $o[$m[1]] !== $m[2]) {
+				return 0;
+			}
+			unset($o[$m[1]]);
+			return 1;
+		}
+		return false;
 	}
 	/** Understands: post_status IN (...), post_type IN (...), post_type NOT IN (...), ID IN (...), post_content LIKE '%...%' (any of several). */
 	public function get_col($sql)
