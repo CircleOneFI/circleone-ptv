@@ -50,8 +50,12 @@ function wp_clear_scheduled_hook($hook) { unset($GLOBALS['ptv_test_cron'][$hook]
 function add_action($hook, $cb) {}
 function do_action($hook, ...$args) { $GLOBALS['ptv_test_actions'][] = $hook; }
 function wp_mail($to, $subject, $body) { $GLOBALS['ptv_test_mail'][] = compact('to', 'subject', 'body'); return true; }
+function wp_cache_get($key, $group = '') { return false; } // no object cache: every get_option() reads the "database"
+function wp_cache_set($key, $data, $group = '') { return true; }
+function wp_cache_delete($key, $group = '') { return true; }
 function delete_option($key) { unset($GLOBALS['ptv_test_options'][$key]); return true; }
 function add_option($key, $value, $deprecated = '', $autoload = null) { if (array_key_exists($key, $GLOBALS['ptv_test_options'])) { return false; } $GLOBALS['ptv_test_options'][$key] = $value; return true; }
+function sanitize_email($email) { return trim((string) $email); }
 function delete_transient($key) { unset($GLOBALS['ptv_test_options']['_t_' . $key]); return true; }
 function wp_generate_password($len = 12, $special = true) { return substr(md5((string) mt_rand()), 0, $len); }
 function get_bloginfo($show = '') { return 'Testisivusto'; }
@@ -90,6 +94,7 @@ function is_post_type_viewable($type) { return ! empty($GLOBALS['ptv_test_post_t
 class Ptv_Test_Wpdb
 {
 	public string $posts = 'wp_posts';
+	public string $options = 'wp_options';
 	/** @var array<int, array{ID:int, post_status:string, post_type:string, post_content:string}> */
 	public array $rows = array();
 	public function esc_like($text) { return addcslashes((string) $text, '_%\\'); }
@@ -100,6 +105,18 @@ class Ptv_Test_Wpdb
 			$arg = array_shift($args);
 			return is_int($arg) ? (string) $arg : "'" . addslashes((string) $arg) . "'";
 		}, $query);
+	}
+	/** Understands only INSERT IGNORE into the options table, backed by the option stubs: 1 row inserted or 0 when the name exists. */
+	public function query($sql)
+	{
+		if (! preg_match("/^INSERT IGNORE INTO wp_options \\(option_name, option_value, autoload\\) VALUES \\('([^']*)', '([^']*)'/", (string) $sql, $m)) {
+			return false;
+		}
+		if (array_key_exists($m[1], $GLOBALS['ptv_test_options'])) {
+			return 0;
+		}
+		$GLOBALS['ptv_test_options'][$m[1]] = $m[2];
+		return 1;
 	}
 	/** Understands: post_status IN (...), post_type IN (...), post_type NOT IN (...), ID IN (...), post_content LIKE '%...%' (any of several). */
 	public function get_col($sql)
@@ -277,6 +294,7 @@ require_once __DIR__ . '/../includes/enum-ptv-sync-step.php';
 require_once __DIR__ . '/../includes/class-ptv-sync.php';
 require_once __DIR__ . '/../includes/class-ptv-admin-columns.php';
 require_once __DIR__ . '/../includes/class-ptv-capabilities.php';
+require_once __DIR__ . '/../includes/class-ptv-admin.php';
 require_once __DIR__ . '/fakes.php';
 require_once __DIR__ . '/fixtures.php';
 

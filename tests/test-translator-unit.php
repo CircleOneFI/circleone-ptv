@@ -117,3 +117,122 @@ test('translator: scope "used" reads service ids from ptv/service blocks only, i
 	sort($ids);
 	assert_same(array('22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333'), $ids);
 });
+
+test('translator: UI labels that do not fit the budget are not sent', function () {
+	$GLOBALS['ptv_test_options'] = array();
+	$t = new Translator_With_Fake_Deepl(10); // far less than the label set
+	$result = $t->ensure_labels('uk');
+	assert_same(true, is_wp_error($result) && $result->get_error_code() === 'ptv_mt_budget', 'budget error reported');
+	assert_same(array(), $t->deepl->batches, 'nothing sent to DeepL');
+	assert_same(0, $t->chars_used());
+	assert_same(false, get_option('ptv_labels_uk', false), 'no partial label set stored');
+});
+
+test('translator: only missing UI labels are sent and they count against the budget', function () {
+	$GLOBALS['ptv_test_options'] = array();
+	$source = Ptv_Lang::label_set('en');
+	$keys   = array_keys($source);
+	$known  = array_combine(array_slice($keys, 1), array_map(static fn($k) => 'UK:' . $source[$k], array_slice($keys, 1)));
+	update_option('ptv_labels_uk', $known);
+
+	$t = new Translator_With_Fake_Deepl(0);
+	assert_same(true, $t->ensure_labels('uk'));
+	assert_same(array(array($source[$keys[0]])), $t->deepl->batches, 'one missing label sent');
+	assert_same(mb_strlen($source[$keys[0]]), $t->chars_used());
+	assert_same('UK:' . $source[$keys[0]], get_option('ptv_labels_uk')[$keys[0]]);
+	assert_same(count($source), count(get_option('ptv_labels_uk')), 'known labels kept');
+});
+
+/** A service with one connection whose Finnish version has a description and a phone number. */
+function service_with_connection(array $service_versions, string $number = '02 621 5888'): int
+{
+	Ptv_Store::reset();
+	$GLOBALS['ptv_test_options'] = array();
+	$svc = service('svc-1', 'Kirjasto');
+	$svc['languageVersions'] = $service_versions;
+	$pid  = Ptv_Store::put(Ptv_Store::CPT_SERVICE, $svc);
+	$conn = connection('svc-1', 'ch-1');
+	$conn['languageVersions'] = array('fi' => array(
+		'description'         => 'Vain tiistaisin.',
+		'contactPhoneNumbers' => array(array('type' => 'DomesticPhone', 'number' => $number, 'additionalInformation' => 'Vaihde')),
+		'contactEmails'       => array('kirjasto@example.test'),
+	));
+	Ptv_Store::set_connections($pid, array($conn));
+	return $pid;
+}
+
+test('translator: a changed connection phone number reaches the stored translation without new DeepL calls', function () {
+	$pid = service_with_connection(array('fi' => array('name' => 'Kirjasto')), '02 621 5888');
+	(new Translator_With_Fake_Deepl(0))->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('uk'));
+
+	$conn = Ptv_Store::get_connections($pid)[0];
+	$conn['languageVersions']['fi']['contactPhoneNumbers'][0]['number'] = '02 621 0000';
+	$conn['languageVersions']['fi']['contactEmails'] = array('uusi@example.test');
+	Ptv_Store::set_connections($pid, array($conn));
+
+	$t = new Translator_With_Fake_Deepl(0);
+	$t->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('uk'));
+	assert_same(array(), $t->deepl->batches, 'nothing new to translate');
+	$fields = Ptv_Store::get_mt($pid)['uk']['connections']['ch-1']['fields'];
+	assert_same('02 621 0000', $fields['contactPhoneNumbers'][0]['number'], 'new number stored');
+	assert_same('UK:Vaihde', $fields['contactPhoneNumbers'][0]['additionalInformation'], 'cached translation kept');
+	assert_same(array('uusi@example.test'), $fields['contactEmails'], 'new email stored');
+});
+
+test('translator: a service with its own English version still gets its Finnish-only connection translated', function () {
+	$pid = service_with_connection(array('fi' => array('name' => 'Kirjasto'), 'en' => array('name' => 'Library')));
+	$t   = new Translator_With_Fake_Deepl(0);
+	$t->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('en'));
+
+	$mt = Ptv_Store::get_mt($pid);
+	assert_same('EN:<p>Vain tiistaisin.</p>', $mt['en']['connections']['ch-1']['fields']['description'] ?? null);
+	assert_same(array(), $mt['en']['fields'] ?? array(), 'the service\'s own English version is not machine translated');
+	assert_same(false, in_array('Kirjasto', array_merge(...$t->deepl->batches), true), 'service name not sent');
+});
+
+test('translator: connection translations survive the service getting its own version', function () {
+	$pid = service_with_connection(array('fi' => array('name' => 'Kirjasto')));
+	(new Translator_With_Fake_Deepl(0))->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('en'));
+	assert_same('EN:Kirjasto', Ptv_Store::get_mt($pid)['en']['fields']['name']);
+
+	$data = Ptv_Store::get_data($pid);
+	$data['languageVersions']['en'] = array('name' => 'Library');
+	Ptv_Store::upsert(Ptv_Store::CPT_SERVICE, $data, 'next-run');
+
+	$t = new Translator_With_Fake_Deepl(0);
+	$t->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('en'));
+	$mt = Ptv_Store::get_mt($pid);
+	assert_same(array(), $t->deepl->batches, 'the connection is not resent');
+	assert_same(array(), $mt['en']['fields'] ?? array(), 'stale service translation dropped');
+	assert_same('EN:<p>Vain tiistaisin.</p>', $mt['en']['connections']['ch-1']['fields']['description'] ?? null, 'connection translation kept');
+});
+
+test('translator: machine translations are dropped when nothing is left to translate', function () {
+	$pid = service_with_connection(array('fi' => array('name' => 'Kirjasto')));
+	(new Translator_With_Fake_Deepl(0))->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('en'));
+	$data = Ptv_Store::get_data($pid);
+	$data['languageVersions']['en'] = array('name' => 'Library');
+	Ptv_Store::upsert(Ptv_Store::CPT_SERVICE, $data, 'next-run');
+	$conn = Ptv_Store::get_connections($pid)[0];
+	$conn['languageVersions']['en'] = array('description' => 'Tuesdays only.');
+	Ptv_Store::set_connections($pid, array($conn));
+
+	(new Translator_With_Fake_Deepl(0))->translate_entity(Ptv_Store::CPT_SERVICE, $pid, array('en'));
+	assert_same(array(), Ptv_Store::get_mt($pid));
+});
+
+test('translator: a channel with its own English version still gets its Finnish-only hour heading translated', function () {
+	Ptv_Store::reset();
+	$GLOBALS['ptv_test_options'] = array();
+	$ch = location_channel();
+	$ch['languageVersions']['en'] = array('name' => 'Main library');
+	$ch['serviceHours']['hours'][0]['heading'] = array('fi' => 'Kesäaukiolo');
+	$pid = Ptv_Store::put(Ptv_Store::CPT_CHANNEL, $ch);
+
+	$t = new Translator_With_Fake_Deepl(0);
+	$t->translate_entity(Ptv_Store::CPT_CHANNEL, $pid, array('en'));
+	$mt = Ptv_Store::get_mt($pid);
+	assert_same(array(array('Kesäaukiolo')), $t->deepl->batches, 'only the heading is sent');
+	assert_same('EN:Kesäaukiolo', $mt['en']['maps']['serviceHours.hours.0.heading'] ?? null);
+	assert_same(array(), $mt['en']['fields'], 'the channel\'s own English version is served as is');
+});

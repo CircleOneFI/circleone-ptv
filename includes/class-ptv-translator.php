@@ -357,8 +357,8 @@ class Ptv_Translator
 		$stats       = array('translated' => 0, 'skipped' => 0, 'chars' => 0);
 
 		foreach ($languages ?? self::target_languages() as $lang) {
-			if ($source === null || $lang === $source || ! empty($versions[$lang])) {
-				// Human written version exists (or nothing to translate). Drop stale MT.
+			if ($source === null || $lang === $source) {
+				// Nothing to translate from, or this is the source itself. Drop stale MT.
 				if (isset($mt[$lang])) {
 					unset($mt[$lang]);
 					$changed = true;
@@ -366,67 +366,92 @@ class Ptv_Translator
 				continue;
 			}
 			$previous = $mt[$lang] ?? array();
-			$sent     = 0;
 
-			$result = $this->translate_unit($post_type, $data, $versions[$source], $source, $lang, $previous);
+			// Three needs, decided separately: the language version (only when PTV
+			// has none in this language), the language maps around it and every
+			// connection without its own version. A human written version of the
+			// entity never stops its maps or connections from being translated.
+			$own  = ! empty($versions[$lang]);
+			$unit = $own ? self::maps_only($previous) : $previous;
+			$result = $this->translate_unit($post_type, $data, $own ? array() : $versions[$source], $source, $lang, $unit);
 			if (is_wp_error($result)) {
 				return $this->bail($post_id, $mt, $changed, $result);
 			}
-			[$entry, $n] = $result;
-			$sent       += $n;
+			[$entry, $sent] = $result;
 
 			// Store what has been paid for right away, so a failure further down
 			// (a connection, the budget) never throws away a finished translation.
-			$entry['connections']   = (array) ($previous['connections'] ?? array());
-			$entry['source']        = $source;
-			$entry['translated_at'] = $sent > 0 ? time() : ($previous['translated_at'] ?? time());
-			if ($sent > 0 || $previous != $entry) {
-				$mt[$lang] = $entry;
-				$changed   = true;
+			$entry['source'] = $source;
+			if (! empty($previous['connections'])) {
+				$entry['connections'] = $previous['connections'];
 			}
+			$entry['translated_at'] = $sent > 0 ? time() : ($previous['translated_at'] ?? time());
+			$mt[$lang] = $entry;
 
 			$kept_connections = array();
 			foreach ($connections as $connection) {
 				$channel_id = (string) ($connection['serviceChannelContentId'] ?? '');
 				$cversions  = (array) ($connection['languageVersions'] ?? array());
 				$csource    = self::source_language($cversions, false);
-				$existing   = $previous['connections'][$channel_id] ?? array();
 				if ($channel_id === '' || ! empty($cversions[$lang])) {
 					continue;
 				}
-				$cresult = $this->translate_unit(self::CONNECTION, $connection, $csource ? $cversions[$csource] : array(), $csource ?? $source, $lang, $existing);
+				$existing = $previous['connections'][$channel_id] ?? array();
+				$cresult  = $this->translate_unit(self::CONNECTION, $connection, $csource ? $cversions[$csource] : array(), $csource ?? $source, $lang, $existing);
 				if (is_wp_error($cresult)) {
-					return $this->bail($post_id, $mt, true, $cresult);
+					return $this->bail($post_id, $mt, $changed || $mt[$lang] != $previous, $cresult);
 				}
 				[$centry, $cn] = $cresult;
 				if ($centry['fields'] || $centry['maps']) {
-					$kept_connections[$channel_id]        = $centry;
+					$kept_connections[$channel_id]         = $centry;
 					$mt[$lang]['connections'][$channel_id] = $centry;
-				}
-				if ($cn > 0) {
-					$changed = true;
 				}
 				$sent += $cn;
 			}
-			// Drop translations of connections that no longer exist.
-			if ($kept_connections != (array) ($mt[$lang]['connections'] ?? array())) {
-				$mt[$lang]['connections'] = $kept_connections;
-				$changed = true;
-			}
-			if (empty($mt[$lang]['connections'])) {
-				unset($mt[$lang]['connections']);
+			// Connections that no longer exist, or now have their own version, lose their translations.
+			$entry = $mt[$lang];
+			unset($entry['connections']);
+			if ($kept_connections) {
+				$entry['connections'] = $kept_connections;
 			}
 			if ($sent > 0) {
-				$mt[$lang]['translated_at'] = time();
+				$entry['translated_at'] = time();
+			}
+
+			if (! $entry['fields'] && ! $entry['maps'] && ! $kept_connections) {
+				unset($mt[$lang]);
+			} else {
+				$mt[$lang] = $entry;
+			}
+			// Compare with what was stored, not with the copy updated above: copied
+			// values (a new phone number, email or URL) cost no characters but must be saved.
+			if (($mt[$lang] ?? null) != ($previous ?: null)) {
+				$changed = true;
 			}
 			$stats['chars'] += $sent;
-			$sent > 0 ? $stats['translated']++ : $stats['skipped']++;
+			if ($sent > 0) {
+				$stats['translated']++;
+			} elseif (isset($mt[$lang])) {
+				$stats['skipped']++;
+			}
 		}
 
 		if ($changed) {
 			Ptv_Store::set_mt($post_id, $mt);
 		}
 		return $stats;
+	}
+
+	/**
+	 * The map part of a stored translation unit: what is still useful when PTV
+	 * has its own version of the entity in that language.
+	 */
+	private static function maps_only(array $unit): array
+	{
+		return array(
+			'maps'   => (array) ($unit['maps'] ?? array()),
+			'hashes' => array_filter((array) ($unit['hashes'] ?? array()), static fn($key) => str_starts_with((string) $key, 'm:'), ARRAY_FILTER_USE_KEY),
+		);
 	}
 
 	private function bail(int $post_id, array $mt, bool $changed, WP_Error $error): WP_Error
@@ -601,17 +626,22 @@ class Ptv_Translator
 			return true;
 		}
 		$existing = get_option('ptv_labels_' . $lang, array());
-		$source   = Ptv_Lang::label_set('en');
-		if (is_array($existing) && ! array_diff_key($source, $existing)) {
+		$existing = is_array($existing) ? $existing : array();
+		$missing  = array_diff_key(Ptv_Lang::label_set('en'), $existing);
+		if (! $missing) {
 			return true;
 		}
-		$keys   = array_keys($source);
-		$result = $this->translate_strings(array_values($source), 'en', $lang);
+		// Check the cost before sending, like translate_unit(): labels share the run's budget.
+		$cost = array_sum(array_map('mb_strlen', $missing));
+		if ($this->budget > 0 && $this->chars_used + $cost > $this->budget) {
+			return new WP_Error('ptv_mt_budget', sprintf('Translation budget exhausted: %d characters of UI labels do not fit (%d of %d characters used).', $cost, $this->chars_used, $this->budget));
+		}
+		$result = $this->translate_strings(array_values($missing), 'en', $lang);
 		if (is_wp_error($result)) {
 			return $result;
 		}
-		$this->chars_used += array_sum(array_map('mb_strlen', $source));
-		update_option('ptv_labels_' . $lang, array_combine($keys, $result), false);
+		$this->chars_used += $cost;
+		update_option('ptv_labels_' . $lang, array_combine(array_keys($missing), $result) + $existing, false);
 		return true;
 	}
 

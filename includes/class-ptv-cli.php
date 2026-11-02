@@ -29,7 +29,13 @@ final class Ptv_Cli
 			WP_CLI::error('API key or organization is not configured. See PTV > Asetukset.');
 		}
 		if (! empty($assoc_args['force'])) {
-			Ptv_Sync::cancel();
+			// An active worker stops at its next step; a dead one's lock goes stale after Ptv_Sync::LOCK_TIMEOUT.
+			for ($i = 0; ! Ptv_Sync::cancel(); $i++) {
+				if ($i === 0) {
+					WP_CLI::log('Waiting for the active sync worker to stop...');
+				}
+				sleep(2);
+			}
 		}
 		$mode = ! empty($assoc_args['incremental']) ? Ptv_Sync_Mode::Incremental : Ptv_Sync_Mode::Full;
 		if (! Ptv_Sync::start($mode, false)) {

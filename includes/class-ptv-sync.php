@@ -32,12 +32,27 @@ final class Ptv_Sync
 	public const CRON_FULL        = 'ptv_sync_full_scheduled';
 	public const CRON_TICK        = 'ptv_sync_tick';
 
-	/** Option that marks a worker inside work(). Prevents two workers from sharing one run. */
+	/**
+	 * Option that marks a worker inside work(), and start() or cancel() while
+	 * they change the run. Only the lock holder writes the state option.
+	 */
 	public const LOCK_OPTION  = 'ptv_sync_lock';
 	public const LOCK_TIMEOUT = 10 * MINUTE_IN_SECONDS;
 
+	/** Run id whose cancellation was requested while a worker held the lock. The worker acts on it. */
+	public const CANCEL_OPTION = 'ptv_sync_cancel';
+
 	public const REQUESTS_PER_TICK = 25;
 	public const TICK_DELAY        = 5;
+
+	/**
+	 * Seconds one work() batch may keep starting steps: a cron tick, or one
+	 * round of a synchronous run. The request in flight at the limit still
+	 * finishes (API timeout 30 s), so a batch ends well inside LOCK_TIMEOUT
+	 * and the state is saved and the next tick scheduled before PHP or the
+	 * web server gives up on the request.
+	 */
+	public const BATCH_TIME_LIMIT = 60;
 
 	/** Slack subtracted from the last successful run start for incremental fetches. */
 	public const SINCE_SLACK = HOUR_IN_SECONDS;
@@ -50,6 +65,14 @@ final class Ptv_Sync
 
 	/** Returns a Ptv_Translator for a budget. Tests inject a fake. */
 	public static ?Closure $translator_factory = null;
+
+	/** Returns the current Unix time for deadlines. Tests inject a clock they can move. */
+	public static ?Closure $clock = null;
+
+	private static function now(): int
+	{
+		return self::$clock ? (int) (self::$clock)() : time();
+	}
 
 	private static function make_client(): Ptv_Api_Client
 	{
@@ -101,6 +124,24 @@ final class Ptv_Sync
 		update_option(self::STATE_OPTION, $state, false);
 	}
 
+	/** The state as stored now, past this request's option cache: another process may have changed it. */
+	private static function fresh_state(): array
+	{
+		$state = self::fresh_option(self::STATE_OPTION, array());
+		return is_array($state) ? $state : array();
+	}
+
+	private static function fresh_option(string $name, mixed $default = false): mixed
+	{
+		wp_cache_delete($name, 'options');
+		$notoptions = wp_cache_get('notoptions', 'options');
+		if (is_array($notoptions) && isset($notoptions[$name])) {
+			unset($notoptions[$name]);
+			wp_cache_set('notoptions', $notoptions, 'options');
+		}
+		return get_option($name, $default);
+	}
+
 	public static function is_running(): bool
 	{
 		return (self::state()['status'] ?? '') === 'running';
@@ -117,12 +158,44 @@ final class Ptv_Sync
 		return (bool) get_option(self::FAILING_OPTION, false);
 	}
 
-	public static function cancel(): void
+	/**
+	 * Cancel the running run. When a worker is inside work() the state is
+	 * its to write, so the cancellation is left as a request it acts on
+	 * before its next step and before saving.
+	 *
+	 * @return bool True when no worker is active and the run is no longer
+	 *              running; false when the active worker will stop it.
+	 */
+	public static function cancel(): bool
 	{
-		$state           = self::state();
-		$state['status'] = 'cancelled';
+		wp_clear_scheduled_hook(self::CRON_TICK);
+		$lock = self::acquire_lock();
+		if ($lock === null) {
+			$state = self::fresh_state();
+			if (($state['status'] ?? '') === 'running') {
+				update_option(self::CANCEL_OPTION, (string) ($state['run'] ?? ''), false);
+			}
+			return false;
+		}
+		try {
+			$state = self::fresh_state();
+			if (($state['status'] ?? '') === 'running') {
+				self::mark_cancelled($state);
+				self::save_state($state);
+			}
+			delete_option(self::CANCEL_OPTION);
+		} finally {
+			self::release_lock($lock);
+		}
+		return true;
+	}
+
+	private static function mark_cancelled(array &$state): void
+	{
+		$state['status']     = 'cancelled';
+		$state['updated_at'] = time();
 		self::log($state, 'Sync cancelled by user.');
-		self::save_state($state);
+		delete_option(self::CANCEL_OPTION);
 		wp_clear_scheduled_hook(self::CRON_TICK);
 	}
 
@@ -162,11 +235,30 @@ final class Ptv_Sync
 	 */
 	public static function start(Ptv_Sync_Mode $mode = Ptv_Sync_Mode::Full, bool $schedule = true): bool
 	{
-		if (self::is_running() && (time() - (int) (self::state()['updated_at'] ?? 0)) < 2 * HOUR_IN_SECONDS) {
+		// A worker inside work() owns the current run: no new run replaces it under its feet.
+		$lock = self::acquire_lock();
+		if ($lock === null) {
+			return false;
+		}
+		try {
+			$started = self::start_locked($mode);
+		} finally {
+			self::release_lock($lock);
+		}
+		if ($started && $schedule) {
+			self::schedule_tick();
+		}
+		return $started;
+	}
+
+	private static function start_locked(Ptv_Sync_Mode $mode): bool
+	{
+		$current = self::fresh_state();
+		if (($current['status'] ?? '') === 'running' && (time() - (int) ($current['updated_at'] ?? 0)) < 2 * HOUR_IN_SECONDS) {
 			return false;
 		}
 		if (! Ptv_Settings::is_configured()) {
-			$state           = self::state();
+			$state           = $current;
 			$state['status'] = 'error';
 			self::log($state, 'Sync not started: API key or organization is missing.');
 			self::save_state($state);
@@ -215,10 +307,8 @@ final class Ptv_Sync
 			'log'              => array(),
 		);
 		self::log($state, sprintf('%s sync started (run %s, %s%s).', ucfirst($mode->value), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : ''));
+		delete_option(self::CANCEL_OPTION);
 		self::save_state($state);
-		if ($schedule) {
-			self::schedule_tick();
-		}
 		return true;
 	}
 
@@ -234,20 +324,23 @@ final class Ptv_Sync
 		if (! self::is_running()) {
 			return;
 		}
-		self::work(self::REQUESTS_PER_TICK); // false when another worker holds the lock: retry later
+		self::work(self::REQUESTS_PER_TICK, PHP_INT_MAX); // false when another worker holds the lock: retry later
 		if (self::is_running()) {
 			self::schedule_tick();
 		}
 	}
 
 	/**
-	 * Run synchronously until done or until the time budget is spent.
+	 * Run synchronously until done or until the time budget is spent. The
+	 * budget is checked before every step, so the request in flight is the
+	 * only one that can run past it.
 	 */
 	public static function run_to_completion(int $time_budget = 0, ?callable $progress = null): array
 	{
-		$deadline = $time_budget > 0 ? time() + $time_budget : PHP_INT_MAX;
-		while (self::is_running() && time() < $deadline) {
-			if (! self::work(50)) {
+		$deadline = $time_budget > 0 ? self::now() + $time_budget : PHP_INT_MAX;
+		$run      = (string) (self::fresh_state()['run'] ?? '');
+		while (self::is_running() && (string) (self::state()['run'] ?? '') === $run && self::now() < $deadline) {
+			if (! self::work(50, $deadline)) {
 				break; // another worker owns the run; let cron continue it
 			}
 			if ($progress) {
@@ -267,51 +360,113 @@ final class Ptv_Sync
 	 *
 	 * @return bool False when another worker holds the lock and nothing was done.
 	 */
-	private static function work(int $max_requests): bool
+	private static function work(int $max_requests, int $deadline): bool
 	{
-		if (! self::acquire_lock()) {
+		$lock = self::acquire_lock();
+		if ($lock === null) {
 			return false;
 		}
 		try {
-			self::work_locked($max_requests);
+			self::work_locked($max_requests, min($deadline, self::now() + self::BATCH_TIME_LIMIT));
 		} finally {
-			delete_option(self::LOCK_OPTION);
+			self::release_lock($lock);
 		}
 		return true;
 	}
 
 	/**
-	 * add_option() is a single INSERT, so only one worker can create the lock.
-	 * A lock older than LOCK_TIMEOUT belongs to a worker that died and is taken over.
+	 * INSERT IGNORE creates the lock row in one statement, so only one process
+	 * can get it. add_option() is not enough: it trusts this request's option
+	 * cache and then runs INSERT ... ON DUPLICATE KEY UPDATE, which overwrites
+	 * a lock another process created. A lock older than LOCK_TIMEOUT belongs
+	 * to a worker that died and is taken over.
+	 *
+	 * @return int|null The lock value (its creation time), needed to release it; null when held.
 	 */
-	private static function acquire_lock(): bool
+	private static function acquire_lock(): ?int
 	{
-		if (add_option(self::LOCK_OPTION, time(), '', false)) {
-			return true;
+		$now = time();
+		if (self::insert_lock($now)) {
+			return $now;
 		}
-		$held = (int) get_option(self::LOCK_OPTION, 0);
-		if ($held > 0 && (time() - $held) < self::LOCK_TIMEOUT) {
-			return false;
+		$held = (int) self::fresh_option(self::LOCK_OPTION, 0);
+		if ($held > 0 && ($now - $held) < self::LOCK_TIMEOUT) {
+			return null;
 		}
 		delete_option(self::LOCK_OPTION);
-		return add_option(self::LOCK_OPTION, time(), '', false);
+		return self::insert_lock($now) ? $now : null;
 	}
 
-	private static function work_locked(int $max_requests): void
+	private static function insert_lock(int $value): bool
 	{
-		$state      = self::state();
+		global $wpdb;
+		$inserted = $wpdb->query($wpdb->prepare(
+			"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
+			self::LOCK_OPTION,
+			(string) $value
+		));
+		self::fresh_option(self::LOCK_OPTION); // drop this request's cached view of the row
+		return $inserted === 1;
+	}
+
+	/** Release only our own lock: a stale one may have been taken over by another process meanwhile. */
+	private static function release_lock(int $value): void
+	{
+		if ((int) self::fresh_option(self::LOCK_OPTION, 0) === $value) {
+			delete_option(self::LOCK_OPTION);
+		}
+	}
+
+	/**
+	 * Whether the worker must stop before its next step. A cancel request for
+	 * this run marks the state cancelled (the worker still saves it). A run
+	 * that is no longer the stored running run (replaced after this worker's
+	 * lock was taken over as stale) sets $lost: nothing may be saved over it.
+	 */
+	private static function interrupted(array &$state, bool &$lost): bool
+	{
+		$stored = self::fresh_state();
+		if (($stored['run'] ?? '') !== ($state['run'] ?? '') || ($stored['status'] ?? '') !== 'running') {
+			$lost = true;
+			Ptv_Logger::log('Worker stopped: the run was cancelled or replaced by another process.', array('run' => $state['run'] ?? '-'));
+			return true;
+		}
+		if ((string) self::fresh_option(self::CANCEL_OPTION, '') === (string) ($state['run'] ?? '')) {
+			self::mark_cancelled($state);
+			return true;
+		}
+		return false;
+	}
+
+	private static function work_locked(int $max_requests, int $deadline): void
+	{
+		$state = self::fresh_state();
 		if (($state['status'] ?? '') !== 'running') {
+			return;
+		}
+		$lost = false;
+		if (self::interrupted($state, $lost)) {
+			if (! $lost) {
+				self::save_state($state);
+			}
 			return;
 		}
 		$client     = self::make_client();
 		$translator = null;
 		$mode       = self::mode($state);
 
+		$checked = 0; // requests made when the run was last checked for a cancel or a takeover
 		try {
 			while (($state['status'] ?? '') === 'running') {
 				$used = $client->request_count() + ($translator ? $translator->requests() : 0);
-				if ($used >= $max_requests) {
+				if ($used >= $max_requests || self::now() >= $deadline) {
 					break;
+				}
+				if ($used > $checked) {
+					$checked = $used;
+					if (self::interrupted($state, $lost)) {
+						break;
+					}
 				}
 				$step = Ptv_Sync_Step::from((string) $state['step']);
 				if ($step === Ptv_Sync_Step::Translate && ! $translator) {
@@ -353,7 +508,16 @@ final class Ptv_Sync
 		$state['mt_chars']    += $translator ? $translator->take_chars() : 0;
 		$state['mt_requests'] += $translator ? $translator->take_requests() : 0;
 		$state['updated_at'] = time();
-		self::save_state($state);
+		// A cancel may have arrived during the last step; the run may also have been replaced.
+		if (! $lost && ($state['status'] ?? '') === 'running') {
+			self::interrupted($state, $lost);
+		} elseif (! $lost) {
+			$stored = self::fresh_state();
+			$lost   = ($stored['run'] ?? '') !== ($state['run'] ?? '') || ($stored['status'] ?? '') !== 'running';
+		}
+		if (! $lost) {
+			self::save_state($state);
+		}
 	}
 
 	/**

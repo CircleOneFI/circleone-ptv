@@ -146,6 +146,8 @@ function sync_setup(array $responses, array $settings = array()): Fake_Api_Clien
 	), $settings));
 	$client = new Fake_Api_Client($responses);
 	Ptv_Sync::$retry_delay        = 0;
+	$GLOBALS['ptv_test_now']      = time();
+	Ptv_Sync::$clock              = static fn(): int => $GLOBALS['ptv_test_now']; // tests move it forward
 	Ptv_Sync::$client_factory     = static fn() => $client;
 	Ptv_Sync::$translator_factory = static fn(?int $budget) => new Fake_Translator($budget);
 	return $client;

@@ -26,6 +26,7 @@ delete_option('ptv_last_sync');
 delete_option('ptv_postal_codes');
 delete_option('ptv_codes');
 delete_option('ptv_sync_lock');
+delete_option('ptv_sync_cancel');
 
 global $wpdb;
 $wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_ptv_org_%' OR option_name LIKE '_transient_timeout_ptv_org_%'"); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

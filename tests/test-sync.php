@@ -173,3 +173,100 @@ test('sync: steps follow the run order, full runs skip the archive step and incr
 	assert_same(Ptv_Sync_Step::Done, Ptv_Sync_Step::Done->next($full));
 	assert_same('services', Ptv_Sync_Step::Services->value, 'the state option keeps the step as its string value');
 });
+
+/**
+ * service/search with $pages pages of one service each. Every request takes
+ * $seconds on the test clock; $during(page) runs inside the request, as if
+ * another process acted while this worker waits for the API.
+ */
+function slow_service_pages(int $pages, int $seconds, ?callable $during = null): callable
+{
+	return static function (array $query) use ($pages, $seconds, $during): array {
+		$GLOBALS['ptv_test_now'] += $seconds;
+		$page = (int) ($query['page'] ?? 1);
+		if ($during) {
+			$during($page);
+		}
+		return array('page' => $page, 'pageSize' => 100, 'totalItems' => $pages, 'totalPages' => $pages, 'items' => array(service("svc-$page")));
+	};
+}
+
+test('sync: a cron tick stops starting requests when its time budget is spent', function () {
+	$client = sync_setup(array('service/search' => slow_service_pages(100, 25)));
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
+	Ptv_Sync::tick();
+
+	$expected = intdiv(Ptv_Sync::BATCH_TIME_LIMIT, 25) + 1; // the request that crosses the limit is the last one started
+	assert_same(true, $expected < Ptv_Sync::REQUESTS_PER_TICK, 'the time limit, not the request limit, ends this tick');
+	assert_same($expected, $client->request_count());
+	$state = Ptv_Sync::state();
+	assert_same('running', $state['status']);
+	assert_same($expected + 1, $state['page'], 'progress saved');
+	assert_same(true, (bool) wp_next_scheduled(Ptv_Sync::CRON_TICK), 'continuation scheduled');
+	assert_same(false, get_option(Ptv_Sync::LOCK_OPTION, false), 'lock released');
+});
+
+test('sync: the admin time budget is checked between requests, not only between batches', function () {
+	$client = sync_setup(array('service/search' => slow_service_pages(100, 15)));
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
+	Ptv_Sync::run_to_completion(20);
+
+	assert_same(2, $client->request_count(), 'the second request crossed the 20 second budget');
+	assert_same(3, Ptv_Sync::state()['page'], 'progress saved');
+	assert_same(true, (bool) wp_next_scheduled(Ptv_Sync::CRON_TICK), 'cron continues the run');
+});
+
+test('sync: a cancel during active work stops the worker and is not overwritten', function () {
+	$cancelled_at_once = null;
+	$client = sync_setup(array('service/search' => slow_service_pages(100, 1, static function (int $page) use (&$cancelled_at_once): void {
+		if ($page === 2) {
+			$cancelled_at_once = Ptv_Sync::cancel(); // the admin button, while this worker holds the lock
+		}
+	})));
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
+	Ptv_Sync::run_to_completion();
+
+	assert_same(false, $cancelled_at_once, 'cancel() reports that the active worker will stop the run');
+	$state = Ptv_Sync::state();
+	assert_same('cancelled', $state['status']);
+	assert_same(2, $client->request_count(), 'no request started after the cancel');
+	assert_contains('Sync cancelled by user.', implode("\n", $state['log']));
+	assert_same(false, wp_next_scheduled(Ptv_Sync::CRON_TICK), 'nothing left to schedule');
+	assert_same(false, get_option(Ptv_Sync::CANCEL_OPTION, false), 'cancel request consumed');
+	assert_same(false, get_option(Ptv_Sync::LOCK_OPTION, false), 'lock released');
+});
+
+test('sync: a cancel requested while a worker is busy is honoured by the next worker', function () {
+	$client = sync_setup(array('service/search' => page(array(service('svc-1')))));
+	Ptv_Sync::start(Ptv_Sync_Mode::Full);
+	update_option(Ptv_Sync::LOCK_OPTION, time()); // a worker is inside work()
+	assert_same(false, Ptv_Sync::cancel());
+	assert_same('running', Ptv_Sync::state()['status'], 'the busy worker owns the state');
+	delete_option(Ptv_Sync::LOCK_OPTION); // it finished its batch without seeing the request
+	Ptv_Sync::tick();
+	assert_same('cancelled', Ptv_Sync::state()['status']);
+	assert_same(0, $client->request_count());
+});
+
+test('sync: a forced restart is not overwritten by the old worker', function () {
+	$new_run = null;
+	$client  = sync_setup(array('service/search' => slow_service_pages(100, 1, static function (int $page) use (&$new_run): void {
+		if ($page === 2) {
+			// wp ptv sync --force in another process, after this worker's lock went stale.
+			update_option(Ptv_Sync::LOCK_OPTION, time() - 2 * Ptv_Sync::LOCK_TIMEOUT);
+			assert_same(true, Ptv_Sync::cancel());
+			assert_same(true, Ptv_Sync::start(Ptv_Sync_Mode::Full, false));
+			$new_run = Ptv_Sync::state()['run'];
+		}
+	})));
+	Ptv_Sync::start(Ptv_Sync_Mode::Full, false);
+	$old_run = Ptv_Sync::state()['run'];
+	Ptv_Sync::run_to_completion();
+
+	$state = Ptv_Sync::state();
+	assert_same(true, $new_run !== null && $new_run !== $old_run);
+	assert_same($new_run, $state['run'], 'the new run is kept');
+	assert_same('running', $state['status']);
+	assert_same(1, $state['page'], 'the old worker\'s progress is not saved over the new run');
+	assert_same(2, $client->request_count(), 'the old worker stops and does not work on the new run');
+});

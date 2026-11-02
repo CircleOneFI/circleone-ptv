@@ -153,3 +153,11 @@ test('channel: a type PTV adds later still renders as a plain card', function ()
 	assert_contains('<div class="ptv-channel ptv-channel--hologramservice" data-ptv-channel="44444444-4444-4444-4444-444444444444"><h4 class="ptv-channel__name">Verkkokirjasto</h4>', $html);
 	assert_not_contains('ptv-channel__action', $html, 'no primary action for an unknown type');
 });
+
+test('channel: a connection whose only contact is a foreign address replaces the channel\'s contacts', function () {
+	ptv_codes_fixture();
+	$connection = empty_connection('svc', '33333333-3333-3333-3333-333333333333');
+	$connection['contactAddresses'] = array('streetAddresses' => array(), 'postOfficeBoxAddresses' => array(), 'foreignAddresses' => array(array('address' => array('fi' => 'Storgatan 1, 111 22 Stockholm'), 'countryCode' => 'SE')));
+	$html = Ptv_Channel_Renderer::render(location_channel(), $connection, 'fi');
+	assert_same(array('Käyntiosoite' => array('Gallen-Kallelankatu 12, 28100 PORI'), 'Postiosoite' => array('Storgatan 1, 111 22 Stockholm, SE')), contact_rows($html), 'the channel\'s phone, email, web page and PO box give way to the connection address');
+});

@@ -149,7 +149,7 @@ Lohko tallentaa sivulle vain palvelun tunnuksen ja valinnat:
 
 ## Synkronointi
 
-Synkronointi on tilakone, joka jatkuu WP-Cronissa, jos se ei ehdi valmistua yhdellä pyynnöllä. Jokainen vaihe tekee rajatun määrän rajapintapyyntöjä ja tallentaa tilansa.
+Synkronointi on tilakone, joka jatkuu WP-Cronissa, jos se ei ehdi valmistua yhdellä pyynnöllä. Työ tehdään erissä: erä aloittaa rajapintapyyntöjä enintään 60 sekunnin ajan (painikkeella käynnistetty ajo 20 sekuntia), tallentaa tilansa ja ajastaa jatkon. Kesken oleva pyyntö saa vielä valmistua. Vain yksi työntekijä kerrallaan käsittelee ajoa. Peruutus tai `wp ptv sync --force` käynnissä olevan erän aikana pysäyttää erän ennen seuraavaa pyyntöä, eikä erä tallenna tilaansa peruutuksen tai uuden ajon päälle.
 
 ```mermaid
 stateDiagram-v2
@@ -211,9 +211,9 @@ Konekäännös tehdään synkronoinnin `translate`-vaiheessa (perustelut tiedost
 
 - Lisäosa käyttää Polylang Pron aktiivista konekäännöspalvelua ja sen DeepL-avainta. Omaa avainta ei tarvita.
 - Vain muuttuneet tekstit lähetetään. Jokaisesta kentästä tallennetaan lähdetekstin tiiviste.
-- PTV:n oma kieliversio voittaa aina konekäännöksen.
+- PTV:n oma kieliversio voittaa aina konekäännöksen. Silloinkin käännetään ne palveluaikojen otsikot ja muut kielikartat, joista kieli puuttuu, sekä liitokset, joilla ei ole omaa versiota kielellä.
 - Oletuksena käännetään vain julkaistuissa, yksityisissä tai ajastetuissa sisällöissä (julkiset sisältötyypit, synkronoidut mallit mukaan lukien) olevien `ptv/service`-lohkojen palvelut kanavineen ja pohjakuvauksineen. Luonnokset, tarkistusta odottavat sisällöt ja piilotetut sisältötyypit, kuten tallennetut lomakeviestit, eivät kuluta kiintiötä, koska niihin päätyy kirjoittajien ja anonyymien syötettä. Asetuksella voi kääntää kaikki.
-- Merkkibudjetti per ajo (oletus 50 000) rajoittaa DeepL-kiintiön kulutusta.
+- Merkkibudjetti per ajo (oletus 50 000) rajoittaa DeepL-kiintiön kulutusta. Budjetti tarkistetaan ennen jokaista lähetystä, myös käyttöliittymän otsikoiden.
 - Käännettävät kentät: palvelun, pohjakuvauksen ja kanavien tekstit, puhelinnumeroiden ja linkkien lisätiedot, palveluaikojen otsikot ja lisätiedot, osoitteiden lisätiedot, liitosten omat tekstit sekä käyttöliittymän otsikot (kerran per kieli). Osoitteita, numeroita ja URL-osoitteita ei käännetä.
 - Markdown-kentät muunnetaan HTML:ksi ennen käännöstä, ja tallennettu käännös on HTML, joka suodatetaan `wp_kses`-sallittujen tagien läpi.
 

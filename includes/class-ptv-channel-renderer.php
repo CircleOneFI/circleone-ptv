@@ -229,7 +229,8 @@ final class Ptv_Channel_Renderer
 	private static function contacts(array $channel, array $cv, array $connection, array $xv, ?Ptv_Channel_Type $type, string $lang): array
 	{
 		$conn_has_contacts = ! empty($xv['contactPhoneNumbers']) || ! empty($xv['contactEmails']) || ! empty($xv['contactWebPages']) || ! empty($xv['contactFaxNumbers'])
-			|| ! empty($connection['contactAddresses']['streetAddresses']) || ! empty($connection['contactAddresses']['postOfficeBoxAddresses']);
+			|| ! empty($connection['contactAddresses']['streetAddresses']) || ! empty($connection['contactAddresses']['postOfficeBoxAddresses'])
+			|| ! empty($connection['contactAddresses']['foreignAddresses']);
 
 		if ($conn_has_contacts) {
 			$phones = (array) ($xv['contactPhoneNumbers'] ?? array());

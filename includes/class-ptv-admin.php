@@ -64,7 +64,13 @@ final class Ptv_Admin
 		$env                    = (string) ($input['environment'] ?? 'trn');
 		$current['environment'] = isset(Ptv_Settings::ENVIRONMENTS[$env]) ? $env : 'trn';
 
-		$ids = preg_split('/[\s,;]+/', (string) ($input['organization_ids'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: array();
+		// The form sends a string. On the first save WordPress sanitizes twice
+		// (update_option() and then add_option()), so the second pass gets the
+		// already normalised array back and must keep it.
+		$ids = $input['organization_ids'] ?? '';
+		$ids = is_array($ids)
+			? array_filter($ids, 'is_string')
+			: (preg_split('/[\s,;]+/', (string) $ids, -1, PREG_SPLIT_NO_EMPTY) ?: array());
 		$ids = array_values(array_unique(array_filter(array_map('strtolower', array_map('trim', $ids)), array('Ptv_Settings', 'is_uuid'))));
 		$current['organization_ids'] = $ids;
 
@@ -139,6 +145,7 @@ final class Ptv_Admin
 				'started'   => array('success', __('Synkronointi käynnistetty. Se jatkuu taustalla, jos se ei ehtinyt valmistua.', 'wp-ptv-blocks')),
 				'running'   => array('warning', __('Synkronointi on jo käynnissä.', 'wp-ptv-blocks')),
 				'cancelled' => array('info', __('Synkronointi peruttu.', 'wp-ptv-blocks')),
+				'cancelling' => array('info', __('Peruutus pyydetty. Käynnissä oleva synkronointi pysähtyy ennen seuraavaa rajapintapyyntöä.', 'wp-ptv-blocks')),
 				'notconf'   => array('error', __('Täytä ensin API-avain ja vähintään yksi organisaatio tai palvelukokonaisuus.', 'wp-ptv-blocks')),
 			);
 			$key = sanitize_key((string) $_GET['ptv_msg']);
@@ -165,7 +172,10 @@ final class Ptv_Admin
 			exit;
 		}
 		$mode = Ptv_Sync_Mode::tryFrom(sanitize_key((string) ($_GET['mode'] ?? ''))) ?? Ptv_Sync_Mode::Full;
-		Ptv_Sync::start($mode, false);
+		if (! Ptv_Sync::start($mode, false)) {
+			wp_safe_redirect(add_query_arg('ptv_msg', 'running', $redirect));
+			exit;
+		}
 		// Do as much as possible inside this request, then hand over to cron.
 		if (function_exists('set_time_limit')) {
 			@set_time_limit(120); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -181,8 +191,8 @@ final class Ptv_Admin
 			wp_die(esc_html__('Ei oikeuksia.', 'wp-ptv-blocks'));
 		}
 		check_admin_referer('ptv_cancel_sync');
-		Ptv_Sync::cancel();
-		wp_safe_redirect(add_query_arg('ptv_msg', 'cancelled', admin_url('admin.php?page=' . self::MENU_SLUG)));
+		$msg = Ptv_Sync::cancel() ? 'cancelled' : 'cancelling';
+		wp_safe_redirect(add_query_arg('ptv_msg', $msg, admin_url('admin.php?page=' . self::MENU_SLUG)));
 		exit;
 	}
 
