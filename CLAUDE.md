@@ -1,6 +1,6 @@
 # wp-ptv-blocks
 
-WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services into local hidden post types twice a day and provides the `ptv/service` Gutenberg block for showing one service with its channels. PHP in `includes/`, block source in `src/`, build output in `build/` (gitignored, `npm run build`).
+WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services into local hidden post types (incremental runs five times a day) and provides the `ptv/service` Gutenberg block for showing one service with its channels. PHP in `includes/`, block source in `src/`, build output in `build/` (gitignored, `npm run build`).
 
 ## Rules that come from PTV documentation
 
@@ -8,7 +8,7 @@ WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services
 - General description (pohjakuvaus) text is shown first, the service's own text supplements it.
 - Connection (liitos) service hours and contacts override the channel's own when present.
 - Formatted text fields are Markdown without images or links. `Ptv_Markdown` renders them and escapes everything else.
-- Incremental sync twice a day plus a full sync weekly (ADR-0002). Connections are always fetched in full because the archive endpoint does not identify them.
+- Incremental sync at 6, 9, 12, 15 and 18 plus a full sync weekly on Sunday at 3 (ADR-0002). The clock times come from server cron (`wp ptv sync --incremental`, `wp ptv sync`) with the "sync enabled" setting off; the plugin's own WP-Cron schedule (`twicedaily`, `weekly`) is the fallback when there is no server cron. The translation budget is per run, so five runs a day raise the daily ceiling to five budgets. Connections are always fetched in full because the archive endpoint does not identify them.
 - Rendering never calls the API (ADR-0001). Organisation names the block may show (responsible, other responsible, producers) are fetched in the sync's `organizations` step into `ptv_codes['organization']`; full runs refresh every name, incremental runs fetch only unknown ones, and a failed fetch keeps the old name without failing the run.
 - Missing site languages are machine translated through Polylang Pro's DeepL client at sync time (ADR-0003). Translations live in post meta `_ptv_mt` keyed by language: `fields` (the language version, rich fields as HTML), `nested` and `maps` (dotted paths for strings inside the version and for `{fi: ..}` language maps elsewhere in the entity), `connections` (per channel id, stored on the service), all with per-path source hashes. `Ptv_Lang::pick_version()` prefers PTV's own versions; `Ptv_Translator::apply()` and `apply_connection()` inject maps before rendering. Keep DeepL usage low: default scope is services in `ptv/service` blocks (attributes via `parse_blocks()`, synced patterns followed) of published, private or scheduled posts of viewable post types, never drafts, pending posts or hidden types such as stored form messages, default budget 50 000 characters per run, `wp ptv translate --dry-run` shows the queue.
 

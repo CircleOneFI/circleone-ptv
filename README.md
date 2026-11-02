@@ -1,6 +1,6 @@
 # PTV Blocks
 
-WordPress-lisäosa, joka tuo Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelutiedot organisaation omalle sivustolle. Lisäosa pitää paikallisen kopion PTV-sisällöstä ajan tasalla kahdesti vuorokaudessa ja tarjoaa Gutenberg-lohkon **PTV-palvelu**, jolla yhden palvelun tiedot asiointikanavineen näytetään halutulla sivulla. Puuttuvat kieliversiot voidaan konekääntää Polylang Pron DeepL-palvelulla.
+WordPress-lisäosa, joka tuo Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelutiedot organisaation omalle sivustolle. Lisäosa pitää paikallisen kopion PTV-sisällöstä ajan tasalla useita kertoja päivässä ja tarjoaa Gutenberg-lohkon **PTV-palvelu**, jolla yhden palvelun tiedot asiointikanavineen näytetään halutulla sivulla. Puuttuvat kieliversiot voidaan konekääntää Polylang Pron DeepL-palvelulla.
 
 Lisäosa on kehitetty Säkylän kunnan pilotissa ja se on yleiskäyttöinen: organisaatio valitaan asetuksista.
 
@@ -179,7 +179,7 @@ Kaksi ajotapaa (perustelut tiedostossa [docs/adr/0002](docs/adr/0002-incremental
 
 | | Inkrementaalinen | Täysi |
 |---|---|---|
-| Ajastus | kahdesti vuorokaudessa | kerran viikossa ja aina painikkeesta tai `wp ptv sync` |
+| Ajastus | klo 6, 9, 12, 15 ja 18 palvelimen cronilla (WP-Cronilla kahdesti vuorokaudessa) | kerran viikossa ja aina painikkeesta tai `wp ptv sync` |
 | Haku | vain edellisen onnistuneen ajon jälkeen julkaistu tai arkistoitu sisältö (aikaleima miinus tunti) | kaikki |
 | Liitokset | aina kokonaan, koska ne ovat halpoja ja arkistohaku ei yksilöi niitä | kaikki |
 | Poistot | `archived`-päätepisteistä | kaikki, mitä ajo ei nähnyt |
@@ -190,9 +190,11 @@ Jos täyttä ajoa ei ole koskaan tehty, inkrementaalinen ajo muuttuu täydeksi. 
 Palvelimen cron Seravolla on vaihtoehto WP-Cronille:
 
 ```
-0 6,18 * * * /usr/local/bin/wp ptv sync --incremental >> /data/log/ptv-cron.log 2>&1
+0 6,9,12,15,18 * * * /usr/local/bin/wp ptv sync --incremental >> /data/log/ptv-cron.log 2>&1
 0 3 * * 0   /usr/local/bin/wp ptv sync >> /data/log/ptv-cron.log 2>&1
 ```
+
+Kun ajot tulevat palvelimen cronista, kytke asetus "Synkronointi käytössä" pois, jotta WP-Cron ei aja samoja ajoja rinnalla. Cron käyttää palvelimen aikavyöhykettä.
 
 ## Kielet ja konekäännös
 
