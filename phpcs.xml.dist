@@ -14,19 +14,25 @@
 
 	<config name="minimum_wp_version" value="6.7"/>
 
-	<!-- Formatting and code style. The excluded sniffs are not formatting and wait for a separate decision. -->
+	<!-- Formatting and code style. -->
 	<rule ref="WordPress-Core">
+		<!-- The code always compares with === and !==, so Yoda order protects nothing and only hurts reading. -->
 		<exclude name="WordPress.PHP.YodaConditions"/>
+		<!-- $a ?: $b is plain PHP and clearer than spelling it out. -->
 		<exclude name="Universal.Operators.DisallowShortTernary"/>
-		<exclude name="Squiz.PHP.DisallowMultipleAssignments"/>
-		<exclude name="Generic.CodeAnalysis.AssignmentInCondition"/>
-		<exclude name="WordPress.CodeAnalysis.AssignmentInTernaryCondition"/>
-		<exclude name="Universal.NamingConventions.NoReservedKeywordParameterNames"/>
-		<exclude name="Generic.Files.OneObjectStructurePerFile"/>
-		<exclude name="WordPress.Files.FileName"/>
-		<exclude name="WordPress.NamingConventions.ValidFunctionName"/>
-		<exclude name="Universal.Operators.StrictComparisons"/>
 	</rule>
+	<!-- Test stubs keep WordPress's own function names (get_the_ID, PLL) and several small classes per file. -->
+	<rule ref="WordPress.NamingConventions.ValidFunctionName">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<rule ref="Generic.Files.OneObjectStructurePerFile">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<!-- Not used: WordPress-Docs (a docblock on every function and parameter) and WordPress-Extra's
+	     unused parameter check (hook callbacks have the signature WordPress gives them). -->
 
 	<!-- Security, database, i18n and WordPress API rules: plugin code only. -->
 	<rule ref="WordPress.Security">

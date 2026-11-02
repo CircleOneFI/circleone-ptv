@@ -48,7 +48,7 @@ final class Ptv_Html {
 		return '<div class="ptv-meta ptv-meta--' . esc_attr( str_replace( '_', '-', $label_key ) ) . '"><span class="ptv-label">' . esc_html( Ptv_Lang::label( $label_key, $lang ) ) . '</span> ' . esc_html( $value ) . '</div>';
 	}
 
-	public static function link( string $url, string $text, string $class = '' ): string {
+	public static function link( string $url, string $text, string $css_class = '' ): string {
 		$safe_url = esc_url( $url );
 		if ( $safe_url === '' ) {
 			return esc_html( $text );
@@ -56,7 +56,7 @@ final class Ptv_Html {
 		// Web links leave the site, so they open in a new tab with a safe rel. mailto: and tel: stay put.
 		$external = (bool) preg_match( '#^https?://#i', $safe_url );
 		return '<a href="' . $safe_url . '"'
-			. ( $class !== '' ? ' class="' . esc_attr( $class ) . '"' : '' )
+			. ( $css_class !== '' ? ' class="' . esc_attr( $css_class ) . '"' : '' )
 			. ( $external ? ' target="_blank" rel="noopener noreferrer"' : '' )
 			. '>' . esc_html( $text !== '' ? $text : $url ) . '</a>';
 	}

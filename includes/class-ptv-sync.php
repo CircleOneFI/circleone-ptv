@@ -122,9 +122,9 @@ final class Ptv_Sync {
 		return is_array( $state ) ? $state : array();
 	}
 
-	private static function fresh_option( string $name, mixed $default = false ): mixed {
+	private static function fresh_option( string $name, mixed $default_value = false ): mixed {
 		self::forget_option( $name );
-		return get_option( $name, $default );
+		return get_option( $name, $default_value );
 	}
 
 	/** Drop this request's cached view of an option, so the next read goes to the database. */

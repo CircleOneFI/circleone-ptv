@@ -226,8 +226,9 @@ class Ptv_Translator {
 			self::collect_block_services( parse_blocks( (string) $content ), $ids, $refs );
 		}
 		// Synced patterns are wp_block posts, not viewable themselves: follow the references from the posts above.
-		$seen = array();
-		while ( $pending = array_diff_key( $refs, $seen ) ) {
+		$seen    = array();
+		$pending = array_diff_key( $refs, $seen );
+		while ( $pending ) {
 			$seen += $pending;
 			$batch = array_map( 'intval', array_keys( $pending ) );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- synced patterns referenced by the posts above
@@ -240,6 +241,7 @@ class Ptv_Translator {
 			foreach ( (array) $rows as $content ) {
 				self::collect_block_services( parse_blocks( (string) $content ), $ids, $refs );
 			}
+			$pending = array_diff_key( $refs, $seen );
 		}
 		return array_keys( $ids );
 	}
@@ -403,7 +405,7 @@ class Ptv_Translator {
 				$existing = $previous['connections'][ $channel_id ] ?? array();
 				$cresult  = $this->translate_unit( self::CONNECTION, $connection, $csource ? $cversions[ $csource ] : array(), $csource ?? $source, $lang, $existing );
 				if ( is_wp_error( $cresult ) ) {
-					return $this->bail( $post_id, $mt, $changed || $mt[ $lang ] != $previous, $cresult );
+					return $this->bail( $post_id, $mt, $changed || self::differs( $mt[ $lang ], $previous ), $cresult );
 				}
 				[$centry, $cn] = $cresult;
 				if ( $centry['fields'] || $centry['maps'] ) {
@@ -429,7 +431,7 @@ class Ptv_Translator {
 			}
 			// Compare with what was stored, not with the copy updated above: copied
 			// values (a new phone number, email or URL) cost no characters but must be saved.
-			if ( ( $mt[ $lang ] ?? null ) != ( $previous ?: null ) ) {
+			if ( self::differs( $mt[ $lang ] ?? null, $previous ?: null ) ) {
 				$changed = true;
 			}
 			$stats['chars'] += $sent;
@@ -450,6 +452,23 @@ class Ptv_Translator {
 	 * The map part of a stored translation unit: what is still useful when PTV
 	 * has its own version of the entity in that language.
 	 */
+	/**
+	 * Whether two stored translation entries differ. Key order does not
+	 * matter, values compare strictly: a loose == would also call two
+	 * different "0e..." hashes equal.
+	 */
+	private static function differs( mixed $a, mixed $b ): bool {
+		return self::key_sorted( $a ) !== self::key_sorted( $b );
+	}
+
+	private static function key_sorted( mixed $value ): mixed {
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+		ksort( $value );
+		return array_map( array( self::class, 'key_sorted' ), $value );
+	}
+
 	private static function maps_only( array $unit ): array {
 		return array(
 			'maps'   => (array) ( $unit['maps'] ?? array() ),

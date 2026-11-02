@@ -27,9 +27,9 @@ final class Ptv_Codes {
 	/**
 	 * Name of a code in a language, falling back through PTV languages. Unknown codes return the code.
 	 */
-	public static function name( string $list, string $code, string $lang ): string {
+	public static function name( string $list_name, string $code, string $lang ): string {
 		$all  = get_option( self::OPTION, array() );
-		$name = is_array( $all ) ? ( $all[ $list ][ $code ] ?? null ) : null;
+		$name = is_array( $all ) ? ( $all[ $list_name ][ $code ] ?? null ) : null;
 		if ( is_array( $name ) ) {
 			$text = Ptv_Lang::pick_text( $name, $lang );
 			if ( $text !== '' ) {
@@ -47,18 +47,18 @@ final class Ptv_Codes {
 	 *
 	 * @param string[] $codes
 	 */
-	public static function names( string $list, array $codes, string $lang ): string {
+	public static function names( string $list_name, array $codes, string $lang ): string {
 		$names = array();
 		foreach ( $codes as $code ) {
-			$names[] = self::name( $list, (string) $code, $lang );
+			$names[] = self::name( $list_name, (string) $code, $lang );
 		}
 		return implode( ', ', array_unique( $names ) );
 	}
 
 	/** Whether a code has a stored name. */
-	public static function known( string $list, string $code ): bool {
+	public static function known( string $list_name, string $code ): bool {
 		$all = get_option( self::OPTION, array() );
-		return is_array( $all ) && ! empty( $all[ $list ][ $code ] );
+		return is_array( $all ) && ! empty( $all[ $list_name ][ $code ] );
 	}
 
 	/**
@@ -66,19 +66,19 @@ final class Ptv_Codes {
 	 *
 	 * @param array<string, string>|string $name Language map or plain string.
 	 */
-	public static function put( string $list, string $code, $name ): void {
+	public static function put( string $list_name, string $code, $name ): void {
 		$all = get_option( self::OPTION, array() );
 		if ( ! is_array( $all ) ) {
 			$all = array();
 		}
-		$all[ $list ][ $code ] = $name;
+		$all[ $list_name ][ $code ] = $name;
 		update_option( self::OPTION, $all, false );
 	}
 
 	/**
 	 * Replace one list with API items ({code, name: {fi: ..}}).
 	 */
-	public static function store_list( string $list, array $items ): int {
+	public static function store_list( string $list_name, array $items ): int {
 		$map = array();
 		foreach ( $items as $item ) {
 			if ( is_array( $item ) && ! empty( $item['code'] ) && ! empty( $item['name'] ) ) {
@@ -89,8 +89,8 @@ final class Ptv_Codes {
 		if ( ! is_array( $all ) ) {
 			$all = array();
 		}
-		$all[ $list ]    = $map;
-		$all['_updated'] = time();
+		$all[ $list_name ] = $map;
+		$all['_updated']   = time();
 		update_option( self::OPTION, $all, false );
 		return count( $map );
 	}

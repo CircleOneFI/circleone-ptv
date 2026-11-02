@@ -51,8 +51,8 @@ function get_locale() {
  * a read of that option, as another process acting between this read and
  * the next write. It stays until it returns true.
  */
-function get_option( $key, $default = false ) {
-	$value = $GLOBALS['ptv_test_options'][ $key ] ?? $default;
+function get_option( $key, $default_value = false ) {
+	$value = $GLOBALS['ptv_test_options'][ $key ] ?? $default_value;
 	if ( isset( $GLOBALS['ptv_test_after_read'][ $key ] ) && ( $GLOBALS['ptv_test_after_read'][ $key ] )( $value ) ) {
 		unset( $GLOBALS['ptv_test_after_read'][ $key ] );
 	}
@@ -547,9 +547,9 @@ $GLOBALS['ptv_tests'] = array(
 	'failed' => 0,
 );
 
-function test( string $name, callable $fn ): void {
+function test( string $name, callable $callback ): void {
 	try {
-		$fn();
+		$callback();
 		++$GLOBALS['ptv_tests']['passed'];
 		echo "  ok   $name\n";
 	} catch ( Throwable $e ) {
