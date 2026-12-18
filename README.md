@@ -371,6 +371,8 @@ git push origin main v0.2.0
 
 Tagi käynnistää julkaisun. Työnkulku tarkistaa, että tagi vastaa kaikkia viittä versionumeroa, ajaa testit, rakentaa lohkon ja zip-paketin ja julkaisee paketin GitHub-julkaisuna. Asennetut lisäosat löytävät uuden version seuraavassa päivitystarkistuksessa.
 
+Julkaisun liitteenä on myös ohjelmistoluettelo (SBOM) kahdessa muodossa: `sbom-cyclonedx.json` (CycloneDX) ja `sbom-spdx.json` (SPDX). Ne tehdään npm:n omalla `npm sbom` -komennolla lukitustiedostosta, joten ne kattavat lohkon käännöstyökalut ja niiden riippuvuudet. Lisäosan PHP-koodi ei lataa mitään ulkopuolisia kirjastoja.
+
 ## Vianetsintä
 
 | Oire | Syy ja korjaus |

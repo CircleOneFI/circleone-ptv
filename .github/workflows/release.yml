@@ -1,7 +1,8 @@
 name: Release
 
 # Pushing a tag like v0.2.0 builds the plugin zip and publishes it as a GitHub
-# release. Installed plugins find their updates from the latest release.
+# release, with the software bills of materials next to it. Installed plugins
+# find their updates from the latest release.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -55,6 +56,12 @@ jobs:
       - name: Build the zip
         run: npm run plugin-zip
 
+      # npm writes both formats itself, so no other tool or token is needed.
+      - name: Write the software bills of materials
+        run: |
+          npm sbom --sbom-format cyclonedx > sbom-cyclonedx.json
+          npm sbom --sbom-format spdx > sbom-spdx.json
+
       - name: Take the release notes from readme.txt
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -69,7 +76,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" circleone-ptv.zip \
+          gh release create "$GITHUB_REF_NAME" \
+            circleone-ptv.zip sbom-cyclonedx.json sbom-spdx.json \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
             --notes-file release-notes.md
