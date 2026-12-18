@@ -83,10 +83,9 @@ class Ptv_Api_Client {
 			return new WP_Error( 'ptv_not_found', 'Not found: ' . $path, array( 'status' => 404 ) );
 		}
 		if ( $code < 200 || $code >= 300 ) {
-			$detail = is_array( $data ) ? ( $data['detail'] ?? $data['title'] ?? '' ) : '';
 			return new WP_Error(
 				'ptv_http_' . $code,
-				sprintf( 'PTV API %d for %s: %s', $code, $path, $detail ?: substr( $body, 0, 200 ) ),
+				sprintf( 'PTV API %d for %s: %s', $code, $path, self::error_detail( $data ) ?: substr( $body, 0, 200 ) ),
 				array( 'status' => $code )
 			);
 		}
@@ -94,6 +93,27 @@ class Ptv_Api_Client {
 			return new WP_Error( 'ptv_bad_json', 'PTV API returned invalid JSON for ' . $path );
 		}
 		return $data;
+	}
+
+	/**
+	 * What PTV says went wrong. A validation error names its reasons in an
+	 * "errors" list and puts only "See errors list" in the detail.
+	 */
+	private static function error_detail( mixed $data ): string {
+		if ( ! is_array( $data ) ) {
+			return '';
+		}
+		$reasons = array();
+		foreach ( (array) ( $data['errors'] ?? array() ) as $error ) {
+			if ( is_array( $error ) && is_string( $error['message'] ?? null ) && $error['message'] !== '' ) {
+				$reasons[] = $error['message'];
+			}
+		}
+		if ( $reasons ) {
+			return substr( implode( '; ', $reasons ), 0, 400 );
+		}
+		$detail = $data['detail'] ?? $data['title'] ?? '';
+		return is_string( $detail ) ? $detail : '';
 	}
 
 	/** @return array|WP_Error */
@@ -125,13 +145,16 @@ class Ptv_Api_Client {
 	}
 
 	/** @return array|WP_Error */
-	public function search_connections( array $service_ids, int $page ): array|WP_Error {
+	public function search_connections( array $service_ids, int $page, array $query = array() ): array|WP_Error {
 		return $this->get(
 			'connection/search',
-			array(
-				'serviceContentIds' => $service_ids,
-				'page'              => $page,
-				'pageSize'          => self::PAGE_SIZE,
+			array_merge(
+				$query,
+				array(
+					'serviceContentIds' => $service_ids,
+					'page'              => $page,
+					'pageSize'          => self::PAGE_SIZE,
+				)
 			)
 		);
 	}

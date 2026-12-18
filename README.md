@@ -187,6 +187,8 @@ Kaksi ajotapaa (perustelut tiedostossa [docs/adr/0002](docs/adr/0002-incremental
 | Poistot | `archived`-päätepisteistä | kaikki, mitä ajo ei nähnyt |
 | Pyyntöjä kuntakokoiselle organisaatiolle | noin 10 | noin 30 |
 
+Kummankin ajon sivutetut haut lukevat PTV:n sisällön sellaisena kuin se oli kaksi minuuttia ennen ajon alkua (`snapshotAtTimestamp`). Näin kesken ajon julkaistu tai arkistoitu sisältö ei sotke sivutusta. PTV hyväksyy vain vähintään minuutin ikäisen hetken, joten kahden viimeisen minuutin aikana julkaistu sisältö tulee mukaan vasta seuraavassa ajossa. Lokin aloitusrivi kertoo hetken (`snapshot`).
+
 Jos täyttä ajoa ei ole koskaan tehty, inkrementaalinen ajo muuttuu täydeksi. Jos ajo epäonnistuu (esimerkiksi avain on vanhentunut), vanha paikallinen sisältö pysyy käytössä, mitään ei poisteta ja ylläpitäjä saa sähköpostin.
 
 Palvelimen cron Seravolla on vaihtoehto WP-Cronille:

@@ -51,10 +51,10 @@ final class Fake_Api_Client extends Ptv_Api_Client {
 	public function search_channels( array $query, int $page ): array|WP_Error {
 		return $this->get( 'service-channel/search', $query + array( 'page' => $page ) );
 	}
-	public function search_connections( array $ids, int $page ): array|WP_Error {
+	public function search_connections( array $ids, int $page, array $query = array() ): array|WP_Error {
 		return $this->get(
 			'connection/search',
-			array(
+			$query + array(
 				'serviceContentIds' => $ids,
 				'page'              => $page,
 			)
@@ -290,4 +290,20 @@ final class Translator_With_Fake_Deepl extends Ptv_Translator {
 	public static function target_languages(): array {
 		return array( 'fi', 'uk' );
 	}
+}
+
+/** An earlier successful full run, so the next run can be incremental. */
+function earlier_full_sync( int $seconds_ago = 3 * HOUR_IN_SECONDS ): void {
+	update_option(
+		Ptv_Sync::LAST_SYNC_OPTION,
+		array(
+			'started_at'      => time() - $seconds_ago,
+			'full_started_at' => time() - $seconds_ago,
+		)
+	);
+}
+
+/** @return array[] Queries of the calls the fake client got for one path. */
+function queries_for( Fake_Api_Client $client, string $path ): array {
+	return array_values( array_map( static fn( $c ) => $c['query'], array_filter( $client->calls, static fn( $c ) => $c['path'] === $path ) ) );
 }

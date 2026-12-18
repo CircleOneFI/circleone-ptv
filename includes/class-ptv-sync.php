@@ -57,6 +57,14 @@ final class Ptv_Sync {
 	/** Slack subtracted from the last successful run start for incremental fetches. */
 	public const SINCE_SLACK = HOUR_IN_SECONDS;
 
+	/**
+	 * Paged searches read PTV as it was this long before the run started. PTV
+	 * rejects a snapshot time less than 60 seconds old; the rest is room for a
+	 * server clock that runs ahead. Must stay below SINCE_SLACK, so the next
+	 * incremental run also fetches what was published after the snapshot.
+	 */
+	public const SNAPSHOT_MARGIN = 2 * MINUTE_IN_SECONDS;
+
 	/** Seconds to wait before retrying a failed API call. Tests set this to 0. */
 	public static int $retry_delay = 2;
 
@@ -265,14 +273,18 @@ final class Ptv_Sync {
 			$since = gmdate( 'Y-m-d\TH:i:s\Z', (int) $last['started_at'] - self::SINCE_SLACK );
 		}
 
+		$started_at = time();
+		$snapshot   = gmdate( 'Y-m-d\TH:i:s\Z', $started_at - self::SNAPSHOT_MARGIN );
+
 		$state = array(
 			'status'           => 'running',
 			'mode'             => $mode->value,
 			'since'            => $since,
+			'snapshot'         => $snapshot,
 			'run'              => wp_date( 'YmdHis' ) . '-' . wp_generate_password( 6, false ),
 			'step'             => Ptv_Sync_Step::Services->value,
-			'started_at'       => time(),
-			'updated_at'       => time(),
+			'started_at'       => $started_at,
+			'updated_at'       => $started_at,
 			'finished_at'      => 0,
 			'page'             => 1,
 			'query_index'      => 0,
@@ -305,7 +317,7 @@ final class Ptv_Sync {
 			'errors'           => 0,
 			'log'              => array(),
 		);
-		self::log( $state, sprintf( '%s sync started (run %s, %s%s).', ucfirst( $mode->value ), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : '' ) );
+		self::log( $state, sprintf( '%s sync started (run %s, %s%s, snapshot %s).', ucfirst( $mode->value ), $state['run'], Ptv_Settings::base_url(), $since ? ', since ' . $since : '', $snapshot ) );
 		delete_option( self::CANCEL_OPTION );
 		self::save_state( $state );
 		return true;
@@ -686,6 +698,16 @@ final class Ptv_Sync {
 
 	/* ---------------------------------------------------------------- steps */
 
+	/**
+	 * The snapshot time of the run as a query arg for a paged search. Archive
+	 * searches and single fetches do not take it. Empty for a run that started
+	 * before the plugin knew about snapshots.
+	 */
+	private static function snapshot_query( array $state ): array {
+		$snapshot = (string) ( $state['snapshot'] ?? '' );
+		return $snapshot !== '' ? array( 'snapshotAtTimestamp' => $snapshot ) : array();
+	}
+
 	/** @return array[] Query arg arrays for service/search. */
 	private static function service_queries( string $since ): array {
 		$queries = array();
@@ -723,7 +745,7 @@ final class Ptv_Sync {
 			return true;
 		}
 
-		$result = $client->search_services( $queries[ $state['query_index'] ], (int) $state['page'] );
+		$result = $client->search_services( $queries[ $state['query_index'] ] + self::snapshot_query( $state ), (int) $state['page'] );
 		if ( is_wp_error( $result ) ) {
 			return self::fail( $state, 'service/search', $result );
 		}
@@ -770,7 +792,7 @@ final class Ptv_Sync {
 			return true;
 		}
 
-		$result = $client->search_connections( $chunks[ $state['chunk_index'] ], (int) $state['page'] );
+		$result = $client->search_connections( $chunks[ $state['chunk_index'] ], (int) $state['page'], self::snapshot_query( $state ) );
 		if ( is_wp_error( $result ) ) {
 			return self::fail( $state, 'connection/search', $result );
 		}
@@ -800,7 +822,7 @@ final class Ptv_Sync {
 
 		// Phase 1: own organizations' channels in bulk (changed ones only in incremental mode).
 		if ( $orgs && $state['org_index'] < 1 ) {
-			$query = array( 'organizationContentIds' => $orgs );
+			$query = array( 'organizationContentIds' => $orgs ) + self::snapshot_query( $state );
 			if ( $state['since'] !== '' ) {
 				$query['publishedAtOrAfter'] = $state['since'];
 			}
@@ -878,7 +900,7 @@ final class Ptv_Sync {
 			// Changed general descriptions that we hold locally.
 			$result = $client->get(
 				'general-description/search',
-				array(
+				self::snapshot_query( $state ) + array(
 					'publishedAtOrAfter' => $state['since'],
 					'page'               => $state['page'],
 					'pageSize'           => Ptv_Api_Client::PAGE_SIZE,
