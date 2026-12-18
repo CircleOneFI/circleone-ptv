@@ -35,7 +35,7 @@
 	],
 	"devDependencies": {
 		"@wordpress/env": "^10.0.0",
-		"@wordpress/scripts": "^30.0.0"
+		"@wordpress/scripts": "^38.0.0"
 	},
 	"dependencies": {
 		"@wordpress/icons": "^19.0.0"
