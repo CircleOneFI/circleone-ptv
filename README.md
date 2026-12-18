@@ -61,7 +61,7 @@ Keskeiset käsitteet (tarkemmin tiedostossa [GLOSSARY.md](GLOSSARY.md)):
 
 | Vaatimus | Versio tai huomio |
 |---|---|
-| WordPress | 6.7 tai uudempi |
+| WordPress | 7.2 tai uudempi |
 | PHP | 8.4 tai uudempi |
 | PTV API-avain | Ympäristökohtainen, voimassa vuoden. Tilataan PTV:n itsepalvelusta. |
 | Polylang Pro | Valinnainen. Tarvitaan monikielisyyteen ja konekäännökseen (versio 3.6 tai uudempi, DeepL-avain Polylangin asetuksissa). |
@@ -82,7 +82,7 @@ Avain on ympäristökohtainen: tuotannon avain ei toimi testiympäristössä eik
 
 ### 2. Asenna ja aktivoi lisäosa
 
-Lataa release-zip ja asenna se WordPressin lisäosahallinnasta, tai kopioi hakemisto `wp-content/plugins/circleone-ptv` ja aja `npm run build`. Aktivointi ajastaa synkronoinnit.
+Lataa `circleone-ptv.zip` [uusimmasta julkaisusta](https://github.com/CircleOneFI/circleone-ptv/releases/latest) ja asenna se WordPressin lisäosahallinnasta. Kehitystä varten voit myös kloonata repon hakemistoon `wp-content/plugins/circleone-ptv` ja ajaa `npm install` ja `npm run build`. Aktivointi ajastaa synkronoinnit.
 
 ### 3. Määritä avain
 
@@ -256,6 +256,8 @@ wp ptv status   # näyttää DeepL-kiintiön käytön
 
 Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data/log/ptv-sync.log`.
 
+**Päivitykset**: lisäosa hakee päivitykset tämän repon GitHub-julkaisuista. Uusi versio näkyy WordPressin Päivitykset-sivulla samalla tavalla kuin muidenkin lisäosien päivitykset, ja sen voi asentaa sieltä. Lisäosa kysyy uusinta julkaisua GitHubin rajapinnasta silloin, kun WordPress tarkistaa päivitykset, ja pitää vastauksen muistissa tunnin. Päivitykset-sivun ”Tarkista uudelleen” tyhjentää muistin heti.
+
 ## Viite
 
 ### WP-CLI
@@ -317,7 +319,10 @@ Rajapinnan dokumentaatio: https://docs.palvelutietovaranto.trn.suomi.fi/api-docu
 npm install
 npm run build        # tai npm run start
 php tests/run.php    # PHP-testit ilman riippuvuuksia
+composer lint        # PHPCS, vaatii komennon composer install
 ```
+
+GitHub Actions ajaa testit PHP-versioilla 8.4 ja 8.5 sekä PHPCS-tarkistuksen jokaisesta `main`-haaran muutoksesta ja pull requestista. Se rakentaa myös asennettavan zip-paketin, jonka voi ladata ajon artifaktina. Dependabot ehdottaa npm-, Composer- ja GitHub Actions -riippuvuuksien päivityksiä viikoittain, aikaisintaan kaksi päivää version julkaisun jälkeen.
 
 Hakemistorakenne:
 
@@ -340,6 +345,7 @@ includes/
   class-ptv-admin.php      asetussivu
   class-ptv-cli.php        WP-CLI-komennot
   class-ptv-logger.php     lokitiedosto
+  class-ptv-updater.php    päivitysten haku GitHub-julkaisuista
 src/service/               lohkon lähdekoodi (block.json, edit.js, render.php)
 tests/                     PHP-testit ja WordPress-stubit
 docs/adr/                  arkkitehtuuripäätökset
@@ -349,6 +355,19 @@ GLOSSARY.md                sanasto
 Kehityssivusto on Local-sovelluksen sivusto **PTV** (`http://ptv.local`). Lisäosa on symlinkattu sen `wp-content/plugins`-hakemistoon, ja WP-CLI ajetaan Localin binääreillä: `scripts/local-wp.sh ptv status`.
 
 Päätökset kirjataan ADR-tiedostoihin hakemistoon `docs/adr/`, ja sanasto on tiedostossa `GLOSSARY.md`. Molemmat syntyvät suunnittelukeskusteluissa (`/grill-with-docs`).
+
+### Uuden version julkaisu
+
+1. Vaihda versionumero viiteen paikkaan: `circleone-ptv.php` (rivi `Version` ja vakio `CIRCLEONE_PTV_VERSION`), `readme.txt` (rivi `Stable tag`), `package.json` ja `src/service/block.json`.
+2. Kirjaa muutokset `readme.txt`-tiedoston Changelog-osioon uuden version otsikon alle. Niistä tulee julkaisun kuvaus.
+3. Tee commit ja työnnä versiotagi:
+
+```bash
+git tag v0.2.0
+git push origin main v0.2.0
+```
+
+Tagi käynnistää julkaisun. Työnkulku tarkistaa, että tagi vastaa kaikkia viittä versionumeroa, ajaa testit, rakentaa lohkon ja zip-paketin ja julkaisee paketin GitHub-julkaisuna. Asennetut lisäosat löytävät uuden version seuraavassa päivitystarkistuksessa.
 
 ## Vianetsintä
 

@@ -4,14 +4,14 @@
  * Plugin Name:       CircleOne PTV-palvelut
  * Description:       Hakee Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelut WordPressiin ja tarjoaa lohkon palvelun tietojen näyttämiseen.
  * Version:           0.1.0
- * Requires at least: 6.7
+ * Requires at least: 7.2
  * Requires PHP:      8.4
  * Author:            CircleOne
  * Author URI:        https://circleone.fi/
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       circleone-ptv
- * Update URI:        false
+ * Update URI:        https://github.com/CircleOneFI/circleone-ptv
  *
  * Copyright (C) 2026 CircleOne / Teemu Jönkkäri
  *
@@ -56,6 +56,7 @@ require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-renderer.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-admin.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-admin-columns.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-capabilities.php';
+require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-updater.php';
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
 	require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-cli.php';
@@ -109,6 +110,9 @@ add_action( 'admin_init', array( 'Ptv_Admin_Columns', 'register' ) );
 add_action( 'admin_notices', array( 'Ptv_Admin', 'maybe_show_notices' ) );
 add_action( 'admin_post_ptv_sync_now', array( 'Ptv_Admin', 'handle_sync_now' ) );
 add_action( 'admin_post_ptv_cancel_sync', array( 'Ptv_Admin', 'handle_cancel_sync' ) );
+
+// Updates come from the releases of the public GitHub repository named in the Update URI header.
+( new Ptv_Updater( __FILE__, 'CircleOneFI/circleone-ptv' ) )->register();
 
 register_activation_hook( __FILE__, array( 'Ptv_Sync', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'Ptv_Sync', 'deactivate' ) );

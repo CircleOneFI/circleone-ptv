@@ -379,6 +379,46 @@ function is_wp_error( $thing ) {
 	return $thing instanceof WP_Error;
 }
 
+/* ---- site transients, HTTP and plugin headers for Ptv_Updater ---- */
+$GLOBALS['ptv_test_http']          = array(); // responses wp_remote_get() returns, in order
+$GLOBALS['ptv_test_http_requests'] = array(); // addresses it was asked for
+function get_site_transient( $key ) {
+	return $GLOBALS['ptv_test_options'][ '_st_' . $key ] ?? false;
+}
+function set_site_transient( $key, $value, $ttl = 0 ) {
+	$GLOBALS['ptv_test_options'][ '_st_' . $key ] = $value;
+	return true;
+}
+function delete_site_transient( $key ) {
+	unset( $GLOBALS['ptv_test_options'][ '_st_' . $key ] );
+	return true;
+}
+function wp_remote_get( $url, $args = array() ) {
+	$GLOBALS['ptv_test_http_requests'][] = $url;
+	return array_shift( $GLOBALS['ptv_test_http'] ) ?? new WP_Error( 'http_request_failed', 'no response queued' );
+}
+function wp_remote_retrieve_response_code( $response ) {
+	return is_array( $response ) ? ( $response['response']['code'] ?? '' ) : '';
+}
+function wp_remote_retrieve_body( $response ) {
+	return is_array( $response ) ? ( $response['body'] ?? '' ) : '';
+}
+function plugin_basename( $file ) {
+	return basename( dirname( $file ) ) . '/' . basename( $file );
+}
+function get_plugin_data( $file, $markup = true, $translate = true ) {
+	return array(
+		'Name'        => 'CircleOne PTV-palvelut',
+		'Author'      => 'CircleOne',
+		'Description' => 'Hakee <PTV:n> palvelut.',
+		'RequiresWP'  => '7.2',
+		'RequiresPHP' => '8.4',
+	);
+}
+function wpautop( $text ) {
+	return '<p>' . $text . '</p>';
+}
+
 require_once __DIR__ . '/../includes/class-ptv-settings.php';
 require_once __DIR__ . '/../includes/class-ptv-lang.php';
 require_once __DIR__ . '/../includes/class-ptv-markdown.php';
@@ -537,6 +577,7 @@ require_once __DIR__ . '/../includes/class-ptv-sync.php';
 require_once __DIR__ . '/../includes/class-ptv-admin-columns.php';
 require_once __DIR__ . '/../includes/class-ptv-capabilities.php';
 require_once __DIR__ . '/../includes/class-ptv-admin.php';
+require_once __DIR__ . '/../includes/class-ptv-updater.php';
 require_once __DIR__ . '/fakes.php';
 require_once __DIR__ . '/fixtures.php';
 
