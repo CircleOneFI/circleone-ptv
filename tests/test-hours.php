@@ -170,6 +170,44 @@ test(
 	}
 );
 
+// PTV changelog 17.12.2026: a holiday is either ClosedHoliday (type and name only) or OpenHoliday with hours.
+test(
+	'hours: closed holiday without an hours list and open holiday',
+	function () {
+		$rows = Ptv_Hours::format(
+			array(
+				'hours'               => array(),
+				'holidayServiceHours' => array(
+					'repetition' => array( 'type' => 'RepetitionEveryYear' ),
+					'holidays'   => array(
+						array(
+							'type'        => 'ClosedHoliday',
+							'holidayName' => 'NewYearDay',
+						),
+						array(
+							'type'        => 'OpenHoliday',
+							'holidayName' => 'NewYearEve',
+							'hours'       => array(
+								array(
+									'openingStatus' => 'Open',
+									'start'         => '12:00',
+									'end'           => '15:00',
+									'additionalInformation' => array( 'fi' => 'Vain neuvonta' ),
+								),
+							),
+						),
+					),
+				),
+			),
+			'fi'
+		);
+		assert_same( 1, count( $rows ) );
+		assert_same( 'holiday', $rows[0]['type'] );
+		assert_same( 'Uudenvuodenpäivä: Suljettu', $rows[0]['lines'][0] );
+		assert_same( 'Uudenvuodenaatto: 12.00–15.00 Vain neuvonta', $rows[0]['lines'][1] );
+	}
+);
+
 test(
 	'hours: empty input',
 	function () {
