@@ -1,4 +1,4 @@
-# wp-ptv-blocks
+# circleone-ptv
 
 WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services into local hidden post types (incremental runs five times a day) and provides the `ptv/service` Gutenberg block for showing one service with its channels. PHP in `includes/`, block source in `src/`, build output in `build/` (gitignored, `npm run build`).
 
@@ -45,7 +45,7 @@ Concurrency rules in `Ptv_Sync`: `work()`, `start()` and `cancel()` run under th
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues (`teemujonkkari/wp-ptv-blocks`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues (`CircleOneFI/circleone-ptv`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

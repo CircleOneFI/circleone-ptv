@@ -3,7 +3,7 @@
 /**
  * WP-CLI commands: wp ptv sync | status | ping | postal-codes | translate
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

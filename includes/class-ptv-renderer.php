@@ -10,7 +10,7 @@
  *    service hours and contact details when present.
  *  - Only connected channels are shown, never GD channel suggestions.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

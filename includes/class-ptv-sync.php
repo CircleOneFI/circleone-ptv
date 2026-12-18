@@ -16,7 +16,7 @@
  *
  *   services -> connections -> channels -> gds -> archived -> translate -> cleanup
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -657,7 +657,7 @@ final class Ptv_Sync {
 			return;
 		}
 		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-		$url  = admin_url( 'admin.php?page=ptv-blocks' );
+		$url  = admin_url( 'admin.php?page=circleone-ptv' );
 		$last = self::last_sync();
 		$log  = implode( "\n", array_slice( (array) ( $state['log'] ?? array() ), -15 ) );
 		if ( $kind === 'failed' ) {

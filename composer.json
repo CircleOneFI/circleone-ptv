@@ -1,5 +1,5 @@
 {
-	"name": "teemujonkkari/wp-ptv-blocks",
+	"name": "circleonefi/circleone-ptv",
 	"description": "Development tools only: the plugin itself loads no Composer code.",
 	"type": "wordpress-plugin",
 	"license": "GPL-2.0-or-later",

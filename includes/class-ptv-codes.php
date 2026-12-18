@@ -4,7 +4,7 @@
  * PTV code lists (languages, municipalities, regions, wellbeing services
  * counties, postal codes) cached in one option for name lookups at render time.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

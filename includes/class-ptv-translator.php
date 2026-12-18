@@ -20,7 +20,7 @@
  * 'maps' and connection translations into the data before rendering so
  * Ptv_Lang::pick_text() finds them like any PTV language.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

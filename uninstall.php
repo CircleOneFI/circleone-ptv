@@ -3,7 +3,7 @@
 /**
  * Remove all plugin data on uninstall.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {

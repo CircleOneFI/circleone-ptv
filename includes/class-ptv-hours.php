@@ -6,7 +6,7 @@
  * Supports the six normal hour types plus holiday hours. Output is a list of
  * rows: ['heading' => string, 'lines' => string[], 'info' => string, 'type' => 'normal'|'exceptional'|'holiday'].
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

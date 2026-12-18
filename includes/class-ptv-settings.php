@@ -6,7 +6,7 @@
  * Constants PTV_API_KEY and PTV_API_BASE_URL override stored options so the
  * key can live in wp-config.php instead of the database.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

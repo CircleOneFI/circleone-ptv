@@ -4,7 +4,7 @@
  * Small HTML building blocks shared by the renderers: safe links, rich text
  * and label/value lines. Not a seam, just the common escaping in one place.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

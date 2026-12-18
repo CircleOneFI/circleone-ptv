@@ -4,7 +4,7 @@
  * How a sync run selects content: everything, or only what changed since the
  * last successful run (ADR-0002).
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

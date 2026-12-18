@@ -7,7 +7,7 @@
  * @var string   $content    Inner content (unused).
  * @var WP_Block $block      Block instance.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

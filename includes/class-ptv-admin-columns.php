@@ -8,7 +8,7 @@
  * languages are machine translated, the responsible organisation and when
  * the version was published in PTV.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -30,10 +30,10 @@ final class Ptv_Admin_Columns {
 	 */
 	public static function columns( array $columns ): array {
 		$ptv = array(
-			'ptv_languages'    => __( 'PTV-kielet', 'wp-ptv-blocks' ),
-			'ptv_machine'      => __( 'Konekäännetty', 'wp-ptv-blocks' ),
-			'ptv_organization' => __( 'Organisaatio', 'wp-ptv-blocks' ),
-			'ptv_published'    => __( 'Julkaistu PTV:ssä', 'wp-ptv-blocks' ),
+			'ptv_languages'    => __( 'PTV-kielet', 'circleone-ptv' ),
+			'ptv_machine'      => __( 'Konekäännetty', 'circleone-ptv' ),
+			'ptv_organization' => __( 'Organisaatio', 'circleone-ptv' ),
+			'ptv_published'    => __( 'Julkaistu PTV:ssä', 'circleone-ptv' ),
 		);
 		$out = array();
 		foreach ( $columns as $key => $label ) {

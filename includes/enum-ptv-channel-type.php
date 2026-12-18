@@ -4,7 +4,7 @@
  * The five PTV service channel types (asiointikanava), declared in the default
  * display order: short channels first, service locations (often dozens) last.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

@@ -1,8 +1,10 @@
-# PTV Blocks
+# CircleOne PTV-palvelut
 
 WordPress-lisäosa, joka tuo Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelutiedot organisaation omalle sivustolle. Lisäosa pitää paikallisen kopion PTV-sisällöstä ajan tasalla useita kertoja päivässä ja tarjoaa Gutenberg-lohkon **PTV-palvelu**, jolla yhden palvelun tiedot asiointikanavineen näytetään halutulla sivulla. Puuttuvat kieliversiot voidaan konekääntää Polylang Pron DeepL-palvelulla.
 
 Lisäosa on kehitetty Säkylän kunnan pilotissa ja se on yleiskäyttöinen: organisaatio valitaan asetuksista.
+
+Lisäosan on tehnyt CircleOne. Se ei ole Digi- ja väestötietoviraston (DVV) eikä Suomi.fi-palvelujen virallinen tuote.
 
 ## Sisällys
 
@@ -80,7 +82,7 @@ Avain on ympäristökohtainen: tuotannon avain ei toimi testiympäristössä eik
 
 ### 2. Asenna ja aktivoi lisäosa
 
-Lataa release-zip ja asenna se WordPressin lisäosahallinnasta, tai kopioi hakemisto `wp-content/plugins/wp-ptv-blocks` ja aja `npm run build`. Aktivointi ajastaa synkronoinnit.
+Lataa release-zip ja asenna se WordPressin lisäosahallinnasta, tai kopioi hakemisto `wp-content/plugins/circleone-ptv` ja aja `npm run build`. Aktivointi ajastaa synkronoinnit.
 
 ### 3. Määritä avain
 
@@ -320,7 +322,7 @@ php tests/run.php    # PHP-testit ilman riippuvuuksia
 Hakemistorakenne:
 
 ```
-wp-ptv-blocks.php          lisäosan käynnistys ja lohkojen rekisteröinti
+circleone-ptv.php          lisäosan käynnistys ja lohkojen rekisteröinti
 includes/
   class-ptv-api-client.php rajapintakutsut
   class-ptv-sync.php       synkronoinnin tilakone
@@ -362,4 +364,6 @@ Päätökset kirjataan ADR-tiedostoihin hakemistoon `docs/adr/`, ja sanasto on t
 
 ## Lisenssi
 
-Lähdekoodi on luettavissa ja käytettävissä arviointiin ja kehitykseen. Tuotantokäyttö millä tahansa sivustolla, kunnat mukaan lukien, vaatii CircleOnen lisenssin. Katso [LICENSE](LICENSE).
+Lisäosa on vapaa ohjelmisto, ja sen lisenssi on GNU General Public License, versio 2 tai uudempi (GPL-2.0-or-later), sama kuin WordPressin. Lisäosaa saa käyttää, muokata ja jakaa edelleen lisenssin ehdoin, myös tuotantokäytössä. Katso [LICENSE](LICENSE).
+
+Copyright © 2026 CircleOne / Teemu Jönkkäri.

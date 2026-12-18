@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
-<ruleset name="wp-ptv-blocks">
-	<description>WordPress Coding Standards for wp-ptv-blocks: WordPress formatting for all PHP, and security, database, i18n and WordPress API rules for the plugin code. Tests stub WordPress on purpose, so only their formatting is checked.</description>
+<ruleset name="circleone-ptv">
+	<description>WordPress Coding Standards for circleone-ptv: WordPress formatting for all PHP, and security, database, i18n and WordPress API rules for the plugin code. Tests stub WordPress on purpose, so only their formatting is checked.</description>
 
-	<file>wp-ptv-blocks.php</file>
+	<file>circleone-ptv.php</file>
 	<file>uninstall.php</file>
 	<file>includes</file>
 	<file>src</file>
@@ -57,7 +57,7 @@
 	<rule ref="WordPress.WP.I18n">
 		<properties>
 			<property name="text_domain" type="array">
-				<element value="wp-ptv-blocks"/>
+				<element value="circleone-ptv"/>
 			</property>
 		</properties>
 	</rule>

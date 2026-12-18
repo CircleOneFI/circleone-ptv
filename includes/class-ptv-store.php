@@ -7,7 +7,7 @@
  * rendering never calls the API. Post title is the Finnish (fallback: any)
  * name so the editor can search services with core REST.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -35,7 +35,7 @@ final class Ptv_Store {
 			'publicly_queryable'  => false,
 			'exclude_from_search' => true,
 			'show_ui'             => true,
-			'show_in_menu'        => 'ptv-blocks',
+			'show_in_menu'        => 'circleone-ptv',
 			'show_in_rest'        => true,
 			'supports'            => array( 'title', 'custom-fields' ), // custom-fields: expose registered meta in REST for the editor.
 			'capability_type'     => 'post',
@@ -53,10 +53,10 @@ final class Ptv_Store {
 				$common,
 				array(
 					'labels'    => array(
-						'name'          => __( 'PTV-palvelut', 'wp-ptv-blocks' ),
-						'singular_name' => __( 'PTV-palvelu', 'wp-ptv-blocks' ),
-						'search_items'  => __( 'Hae palveluja', 'wp-ptv-blocks' ),
-						'not_found'     => __( 'Palveluja ei ole synkronoitu.', 'wp-ptv-blocks' ),
+						'name'          => __( 'PTV-palvelut', 'circleone-ptv' ),
+						'singular_name' => __( 'PTV-palvelu', 'circleone-ptv' ),
+						'search_items'  => __( 'Hae palveluja', 'circleone-ptv' ),
+						'not_found'     => __( 'Palveluja ei ole synkronoitu.', 'circleone-ptv' ),
 					),
 					'rest_base' => 'ptv-services',
 				)
@@ -69,8 +69,8 @@ final class Ptv_Store {
 				$common,
 				array(
 					'labels'    => array(
-						'name'          => __( 'PTV-asiointikanavat', 'wp-ptv-blocks' ),
-						'singular_name' => __( 'PTV-asiointikanava', 'wp-ptv-blocks' ),
+						'name'          => __( 'PTV-asiointikanavat', 'circleone-ptv' ),
+						'singular_name' => __( 'PTV-asiointikanava', 'circleone-ptv' ),
 					),
 					'rest_base' => 'ptv-channels',
 				)
@@ -83,8 +83,8 @@ final class Ptv_Store {
 				$common,
 				array(
 					'labels'       => array(
-						'name'          => __( 'PTV-pohjakuvaukset', 'wp-ptv-blocks' ),
-						'singular_name' => __( 'PTV-pohjakuvaus', 'wp-ptv-blocks' ),
+						'name'          => __( 'PTV-pohjakuvaukset', 'circleone-ptv' ),
+						'singular_name' => __( 'PTV-pohjakuvaus', 'circleone-ptv' ),
 					),
 					'show_in_rest' => false,
 				)

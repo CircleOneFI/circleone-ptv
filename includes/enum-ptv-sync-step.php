@@ -4,7 +4,7 @@
  * Steps of a sync run, in order. The state option stores the current step as
  * its string value so a run survives between cron ticks.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

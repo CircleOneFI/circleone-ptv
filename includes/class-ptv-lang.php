@@ -10,7 +10,7 @@
  * Ptv_Translator. Fallback order: page language, site default language,
  * Finnish, then any PTV language.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

@@ -1,12 +1,12 @@
-=== PTV Blocks ===
+=== CircleOne PTV-palvelut ===
 Contributors: teemujonkkari
 Tags: ptv, palvelutietovaranto, suomi.fi, blocks
 Requires at least: 6.7
 Tested up to: 7.0
-Requires PHP: 8.1
+Requires PHP: 8.4
 Stable tag: 0.1.0
-License: CircleOne Source Available License 1.0
-License URI: https://github.com/teemujonkkari/wp-ptv-blocks/blob/main/LICENSE
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Syncs Suomi.fi Palvelutietovaranto (PTV v12) services to WordPress and provides a block for showing a service with its channels.
 

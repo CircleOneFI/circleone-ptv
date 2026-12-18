@@ -1,4 +1,4 @@
-# PTV Blocks
+# CircleOne PTV-palvelut
 
 WordPress-lisäosa, joka tuo Suomi.fi-palvelutietovarannon (PTV) palvelutiedot organisaation omalle sivustolle. Sanasto noudattaa PTV:n virallisia suomenkielisiä termejä; koodissa ja rajapinnassa käytetään PTV:n englanninkielisiä nimiä, jotka on merkitty kunkin termin perään.
 

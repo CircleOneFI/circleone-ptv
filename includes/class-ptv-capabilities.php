@@ -8,7 +8,7 @@
  * sync itself uses wp_insert_post() and wp_delete_post(), which do not check
  * capabilities, so denying edit_post and delete_post only affects people.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

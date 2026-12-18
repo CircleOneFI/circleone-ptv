@@ -12,7 +12,7 @@
  * The admin page and `wp ptv status` keep showing the short in-database log;
  * the file is the complete history.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -70,7 +70,7 @@ final class Ptv_Logger {
 				return;
 			}
 		}
-		error_log( '[wp-ptv-blocks] ' . $line ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		error_log( '[circleone-ptv] ' . $line ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 	}
 
 	/**

@@ -10,7 +10,7 @@
  *  - Contact rows are grouped by label and ordered: web, email, phone, sms,
  *    fax, visiting address, postal address, delivery address.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

@@ -23,11 +23,11 @@ import { institution } from '@wordpress/icons';
 const DEFAULT_ORDER = [ 'EService', 'WebPage', 'TelephoneService', 'PrintableForm', 'ServiceLocation' ];
 
 const CHANNEL_TYPES = [
-	{ value: 'ServiceLocation', label: __( 'Palvelupaikat', 'wp-ptv-blocks' ) },
-	{ value: 'EService', label: __( 'Verkkoasiointi', 'wp-ptv-blocks' ) },
-	{ value: 'WebPage', label: __( 'Verkkosivut', 'wp-ptv-blocks' ) },
-	{ value: 'TelephoneService', label: __( 'Puhelinasiointi', 'wp-ptv-blocks' ) },
-	{ value: 'PrintableForm', label: __( 'Tulostettavat lomakkeet', 'wp-ptv-blocks' ) },
+	{ value: 'ServiceLocation', label: __( 'Palvelupaikat', 'circleone-ptv' ) },
+	{ value: 'EService', label: __( 'Verkkoasiointi', 'circleone-ptv' ) },
+	{ value: 'WebPage', label: __( 'Verkkosivut', 'circleone-ptv' ) },
+	{ value: 'TelephoneService', label: __( 'Puhelinasiointi', 'circleone-ptv' ) },
+	{ value: 'PrintableForm', label: __( 'Tulostettavat lomakkeet', 'circleone-ptv' ) },
 ];
 
 /**
@@ -67,7 +67,7 @@ function useServiceSearch( search, selectedId ) {
 			} )
 			.catch( ( e ) => {
 				if ( ! cancelled ) {
-					setError( e?.message || __( 'Haku epäonnistui.', 'wp-ptv-blocks' ) );
+					setError( e?.message || __( 'Haku epäonnistui.', 'circleone-ptv' ) );
 				}
 			} )
 			.finally( () => {
@@ -107,7 +107,7 @@ function useServiceSearch( search, selectedId ) {
 				const post = posts.find( ( p ) => p.meta?._ptv_content_id === selectedId || p.slug === selectedId );
 				setSelectedOption( {
 					value: selectedId,
-					label: post ? decodeEntities( post.title?.rendered || '' ) : `${ selectedId } (${ __( 'ei synkronoitu', 'wp-ptv-blocks' ) })`,
+					label: post ? decodeEntities( post.title?.rendered || '' ) : `${ selectedId } (${ __( 'ei synkronoitu', 'circleone-ptv' ) })`,
 				} );
 			} )
 			.catch( () => setSelectedOption( { value: selectedId, label: selectedId } ) );
@@ -156,10 +156,10 @@ export default function Edit( { attributes, setAttributes } ) {
 	return (
 		<>
 			<InspectorControls>
-				<PanelBody title={ __( 'Palvelu', 'wp-ptv-blocks' ) } initialOpen>
+				<PanelBody title={ __( 'Palvelu', 'circleone-ptv' ) } initialOpen>
 					<ComboboxControl
-						label={ __( 'Valitse palvelu', 'wp-ptv-blocks' ) }
-						help={ __( 'Vain synkronoidut palvelut ovat valittavissa. Kirjoita hakeaksesi nimellä.', 'wp-ptv-blocks' ) }
+						label={ __( 'Valitse palvelu', 'circleone-ptv' ) }
+						help={ __( 'Vain synkronoidut palvelut ovat valittavissa. Kirjoita hakeaksesi nimellä.', 'circleone-ptv' ) }
 						value={ attributes.serviceId }
 						options={ options }
 						onFilterValueChange={ setSearch }
@@ -174,15 +174,15 @@ export default function Edit( { attributes, setAttributes } ) {
 						</Notice>
 					) }
 					<p className="description">
-						{ __( 'Kieli seuraa sivun kieltä (Polylang) tai sivuston kieltä. Puuttuvat kieliversiot konekäännetään synkronoinnissa, jos Polylang Pron konekäännös on käytössä.', 'wp-ptv-blocks' ) }
+						{ __( 'Kieli seuraa sivun kieltä (Polylang) tai sivuston kieltä. Puuttuvat kieliversiot konekäännetään synkronoinnissa, jos Polylang Pron konekäännös on käytössä.', 'circleone-ptv' ) }
 					</p>
 				</PanelBody>
 
-				<PanelBody title={ __( 'Palvelun tiedot', 'wp-ptv-blocks' ) } initialOpen={ false }>
-					<ToggleControl label={ __( 'Nimi', 'wp-ptv-blocks' ) } checked={ attributes.showTitle } onChange={ toggle( 'showTitle' ) } __nextHasNoMarginBottom />
+				<PanelBody title={ __( 'Palvelun tiedot', 'circleone-ptv' ) } initialOpen={ false }>
+					<ToggleControl label={ __( 'Nimi', 'circleone-ptv' ) } checked={ attributes.showTitle } onChange={ toggle( 'showTitle' ) } __nextHasNoMarginBottom />
 					{ attributes.showTitle && (
 						<SelectControl
-							label={ __( 'Otsikkotaso', 'wp-ptv-blocks' ) }
+							label={ __( 'Otsikkotaso', 'circleone-ptv' ) }
 							value={ String( attributes.headingLevel ) }
 							options={ [ 1, 2, 3, 4 ].map( ( n ) => ( { value: String( n ), label: `H${ n }` } ) ) }
 							onChange={ ( value ) => setAttributes( { headingLevel: Number( value ) } ) }
@@ -190,20 +190,20 @@ export default function Edit( { attributes, setAttributes } ) {
 							__next40pxDefaultSize
 						/>
 					) }
-					<ToggleControl label={ __( 'Tiivistelmä', 'wp-ptv-blocks' ) } checked={ attributes.showSummary } onChange={ toggle( 'showSummary' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Kuvaus', 'wp-ptv-blocks' ) } checked={ attributes.showDescription } onChange={ toggle( 'showDescription' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Toimi näin', 'wp-ptv-blocks' ) } checked={ attributes.showUserInstructions } onChange={ toggle( 'showUserInstructions' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Kenelle ja millä ehdoin', 'wp-ptv-blocks' ) } checked={ attributes.showConditions } onChange={ toggle( 'showConditions' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Maksullisuus', 'wp-ptv-blocks' ) } checked={ attributes.showCharge } onChange={ toggle( 'showCharge' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Lainsäädäntö', 'wp-ptv-blocks' ) } checked={ attributes.showLegislation } onChange={ toggle( 'showLegislation' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Vastuuorganisaatio ja tuottajat', 'wp-ptv-blocks' ) } checked={ attributes.showOrganization } onChange={ toggle( 'showOrganization' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Palvelukielet', 'wp-ptv-blocks' ) } checked={ attributes.showServiceLanguages } onChange={ toggle( 'showServiceLanguages' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Alue', 'wp-ptv-blocks' ) } checked={ attributes.showArea } onChange={ toggle( 'showArea' ) } __nextHasNoMarginBottom />
-					<ToggleControl label={ __( 'Päivityspäivä', 'wp-ptv-blocks' ) } checked={ attributes.showUpdatedAt } onChange={ toggle( 'showUpdatedAt' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Tiivistelmä', 'circleone-ptv' ) } checked={ attributes.showSummary } onChange={ toggle( 'showSummary' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Kuvaus', 'circleone-ptv' ) } checked={ attributes.showDescription } onChange={ toggle( 'showDescription' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Toimi näin', 'circleone-ptv' ) } checked={ attributes.showUserInstructions } onChange={ toggle( 'showUserInstructions' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Kenelle ja millä ehdoin', 'circleone-ptv' ) } checked={ attributes.showConditions } onChange={ toggle( 'showConditions' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Maksullisuus', 'circleone-ptv' ) } checked={ attributes.showCharge } onChange={ toggle( 'showCharge' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Lainsäädäntö', 'circleone-ptv' ) } checked={ attributes.showLegislation } onChange={ toggle( 'showLegislation' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Vastuuorganisaatio ja tuottajat', 'circleone-ptv' ) } checked={ attributes.showOrganization } onChange={ toggle( 'showOrganization' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Palvelukielet', 'circleone-ptv' ) } checked={ attributes.showServiceLanguages } onChange={ toggle( 'showServiceLanguages' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Alue', 'circleone-ptv' ) } checked={ attributes.showArea } onChange={ toggle( 'showArea' ) } __nextHasNoMarginBottom />
+					<ToggleControl label={ __( 'Päivityspäivä', 'circleone-ptv' ) } checked={ attributes.showUpdatedAt } onChange={ toggle( 'showUpdatedAt' ) } __nextHasNoMarginBottom />
 				</PanelBody>
 
-				<PanelBody title={ __( 'Asiointikanavat', 'wp-ptv-blocks' ) } initialOpen={ false }>
-					<ToggleControl label={ __( 'Näytä asiointikanavat', 'wp-ptv-blocks' ) } checked={ attributes.showChannels } onChange={ toggle( 'showChannels' ) } __nextHasNoMarginBottom />
+				<PanelBody title={ __( 'Asiointikanavat', 'circleone-ptv' ) } initialOpen={ false }>
+					<ToggleControl label={ __( 'Näytä asiointikanavat', 'circleone-ptv' ) } checked={ attributes.showChannels } onChange={ toggle( 'showChannels' ) } __nextHasNoMarginBottom />
 					{ attributes.showChannels && (
 						<>
 							{ CHANNEL_TYPES.map( ( type ) => (
@@ -216,19 +216,19 @@ export default function Edit( { attributes, setAttributes } ) {
 								/>
 							) ) }
 							<p className="description" style={ { marginTop: '12px' } }>
-								{ __( 'Ryhmien järjestys:', 'wp-ptv-blocks' ) }
+								{ __( 'Ryhmien järjestys:', 'circleone-ptv' ) }
 							</p>
 							{ order.map( ( type, index ) => (
 								<Flex key={ 'order-' + type } justify="space-between" style={ { marginBottom: '4px' } }>
 									<FlexItem>{ index + 1 }. { labelOf( type ) }</FlexItem>
 									<FlexItem>
-										<Button size="small" variant="tertiary" disabled={ index === 0 } onClick={ () => moveType( index, -1 ) } label={ __( 'Siirrä ylös', 'wp-ptv-blocks' ) }>▲</Button>
-										<Button size="small" variant="tertiary" disabled={ index === order.length - 1 } onClick={ () => moveType( index, 1 ) } label={ __( 'Siirrä alas', 'wp-ptv-blocks' ) }>▼</Button>
+										<Button size="small" variant="tertiary" disabled={ index === 0 } onClick={ () => moveType( index, -1 ) } label={ __( 'Siirrä ylös', 'circleone-ptv' ) }>▲</Button>
+										<Button size="small" variant="tertiary" disabled={ index === order.length - 1 } onClick={ () => moveType( index, 1 ) } label={ __( 'Siirrä alas', 'circleone-ptv' ) }>▼</Button>
 									</FlexItem>
 								</Flex>
 							) ) }
 							<p className="description" style={ { marginTop: '12px' } }>
-								{ __( 'Näytä haitarina (avattava otsikko, ei JavaScriptiä):', 'wp-ptv-blocks' ) }
+								{ __( 'Näytä haitarina (avattava otsikko, ei JavaScriptiä):', 'circleone-ptv' ) }
 							</p>
 							{ CHANNEL_TYPES.map( ( type ) => (
 								<CheckboxControl
@@ -240,14 +240,14 @@ export default function Edit( { attributes, setAttributes } ) {
 								/>
 							) ) }
 							<ToggleControl
-								label={ __( 'Vain yksi auki kerrallaan', 'wp-ptv-blocks' ) }
-								help={ __( 'Muut saman ryhmän kortit sulkeutuvat, kun yksi avataan (selaimen oma toiminto, ei JavaScriptiä).', 'wp-ptv-blocks' ) }
+								label={ __( 'Vain yksi auki kerrallaan', 'circleone-ptv' ) }
+								help={ __( 'Muut saman ryhmän kortit sulkeutuvat, kun yksi avataan (selaimen oma toiminto, ei JavaScriptiä).', 'circleone-ptv' ) }
 								checked={ attributes.accordionExclusive }
 								onChange={ toggle( 'accordionExclusive' ) }
 								__nextHasNoMarginBottom
 							/>
-							<ToggleControl label={ __( 'Palveluajat', 'wp-ptv-blocks' ) } checked={ attributes.showServiceHours } onChange={ toggle( 'showServiceHours' ) } __nextHasNoMarginBottom />
-							<ToggleControl label={ __( 'Kanavan kuvausteksti', 'wp-ptv-blocks' ) } checked={ attributes.showChannelDescription } onChange={ toggle( 'showChannelDescription' ) } __nextHasNoMarginBottom />
+							<ToggleControl label={ __( 'Palveluajat', 'circleone-ptv' ) } checked={ attributes.showServiceHours } onChange={ toggle( 'showServiceHours' ) } __nextHasNoMarginBottom />
+							<ToggleControl label={ __( 'Kanavan kuvausteksti', 'circleone-ptv' ) } checked={ attributes.showChannelDescription } onChange={ toggle( 'showChannelDescription' ) } __nextHasNoMarginBottom />
 						</>
 					) }
 				</PanelBody>
@@ -259,8 +259,8 @@ export default function Edit( { attributes, setAttributes } ) {
 				) : (
 					<Placeholder
 						icon={ institution }
-						label={ __( 'PTV-palvelu', 'wp-ptv-blocks' ) }
-						instructions={ __( 'Valitse näytettävä palvelu lohkon asetuksista oikealta.', 'wp-ptv-blocks' ) }
+						label={ __( 'PTV-palvelu', 'circleone-ptv' ) }
+						instructions={ __( 'Valitse näytettävä palvelu lohkon asetuksista oikealta.', 'circleone-ptv' ) }
 					/>
 				) }
 			</div>

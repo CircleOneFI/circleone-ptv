@@ -3,7 +3,7 @@
 /**
  * Thin HTTP client for the PTV OUT API v12.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

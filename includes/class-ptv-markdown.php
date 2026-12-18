@@ -7,7 +7,7 @@
  * not allowed in PTV content, so they are intentionally not supported and
  * raw HTML is always escaped.
  *
- * @package WpPtvBlocks
+ * @package CircleOnePtv
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

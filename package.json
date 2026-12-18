@@ -1,9 +1,9 @@
 {
-	"name": "wp-ptv-blocks",
+	"name": "circleone-ptv",
 	"version": "0.1.0",
 	"description": "WordPress plugin: syncs Suomi.fi Palvelutietovaranto (PTV v12) services locally and provides a Gutenberg block for showing a service with its channels.",
 	"author": "Teemu Jonkkari / CircleOne",
-	"license": "SEE LICENSE IN LICENSE",
+	"license": "GPL-2.0-or-later",
 	"private": true,
 	"keywords": [
 		"wordpress",
@@ -27,7 +27,7 @@
 		"env:cli": "wp-env run cli wp"
 	},
 	"files": [
-		"wp-ptv-blocks.php",
+		"circleone-ptv.php",
 		"uninstall.php",
 		"includes",
 		"build",
