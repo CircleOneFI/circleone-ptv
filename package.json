@@ -34,7 +34,7 @@
 		"readme.txt"
 	],
 	"devDependencies": {
-		"@wordpress/env": "^10.0.0",
+		"@wordpress/env": "^12.4.0",
 		"@wordpress/scripts": "^38.0.1"
 	},
 	"dependencies": {
