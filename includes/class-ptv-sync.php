@@ -7,9 +7,10 @@
  *
  *   full         everything is fetched, local posts not seen are deleted
  *   incremental  only content published or archived since the last successful
- *                run (minus one hour of slack); connections are always fetched
- *                in full because they are cheap and the archive endpoint does
- *                not identify them
+ *                run (minus one hour of slack). That includes connections:
+ *                the published ones are merged into the stored ones and the
+ *                archived pairs are removed. A service that changed in the
+ *                run gets its connections in full.
  *
  * The run is a resumable state machine so it survives PHP time limits: each
  * tick does a bounded number of API requests and reschedules itself. Steps:
@@ -64,6 +65,14 @@ final class Ptv_Sync {
 	 * incremental run also fetches what was published after the snapshot.
 	 */
 	public const SNAPSHOT_MARGIN = 2 * MINUTE_IN_SECONDS;
+
+	/**
+	 * How far back an incremental run looks for changed connections by time.
+	 * That search covers the whole country (about 340 published and 200
+	 * archived connections a day in December 2026), so past a day it costs
+	 * more requests than asking by service, and the run asks by service.
+	 */
+	public const CONNECTION_WINDOW = DAY_IN_SECONDS;
 
 	/** Seconds to wait before retrying a failed API call. Tests set this to 0. */
 	public static int $retry_delay = 2;
@@ -298,7 +307,10 @@ final class Ptv_Sync {
 			'changed_services' => array(),
 			'gd_ids'           => array(), // content id => true|'done'|'failed'
 			'channel_ids'      => array(),
-			'connections'      => array(),
+			'conn_phase'       => 0, // 0 by service, 1 archived, 2 published since the last run, 3 store
+			'connections'      => array(), // service id => channel id => connection, the whole truth for that service
+			'conn_changed'     => array(), // the same shape, published since the last run
+			'conn_removed'     => array(), // service id => channel id => true, archived since the last run
 			'fetched_channels' => array(),
 			'translate_queue'  => array(), // [post_type, post_id] pairs
 			'translate_index'  => 0,
@@ -778,43 +790,208 @@ final class Ptv_Sync {
 		return false;
 	}
 
+	/**
+	 * Full runs fetch the connections of every service. Incremental runs fetch
+	 * them in full only for the services that changed in this run, whose
+	 * connections may be older than the last run, and bring the rest of the
+	 * local copy up to date from what was archived and published since then.
+	 * An incremental run that looks back further than CONNECTION_WINDOW asks
+	 * by service like a full run.
+	 */
 	private static function step_connections( array &$state, Ptv_Api_Client $client ): bool {
-		$ids    = array_keys( $state['service_ids'] );
+		$incremental = self::connections_by_time( $state );
+		$phase       = (int) ( $state['conn_phase'] ?? 0 );
+
+		if ( $phase < 1 ) {
+			$ids = array_keys( $incremental ? $state['changed_services'] : $state['service_ids'] );
+			if ( ! self::fetch_connections_of( $state, $client, $ids ) ) {
+				return false;
+			}
+			$state['conn_phase'] = $incremental ? 1 : 3;
+			$state['page']       = 1;
+			return false;
+		}
+		if ( $phase === 1 ) {
+			if ( self::fetch_archived_connections( $state, $client ) ) {
+				$state['conn_phase'] = 2;
+				$state['page']       = 1;
+			}
+			return false;
+		}
+		if ( $phase === 2 ) {
+			if ( self::fetch_changed_connections( $state, $client ) ) {
+				$state['conn_phase'] = 3;
+				$state['page']       = 1;
+			}
+			return false;
+		}
+
+		$removed = $incremental ? self::store_incremental_connections( $state ) : self::store_full_connections( $state );
+		self::log(
+			$state,
+			$incremental
+				? sprintf( 'Connections: %d changed, %d removed, %d distinct channels.', $state['counts']['connections'], $removed, count( $state['channel_ids'] ) )
+				: sprintf( 'Connections: %d found, %d distinct channels.', $state['counts']['connections'], count( $state['channel_ids'] ) )
+		);
+		$state['page']      = 1;
+		$state['org_index'] = 0;
+		return true;
+	}
+
+	private static function connections_by_time( array $state ): bool {
+		if ( self::mode( $state ) !== Ptv_Sync_Mode::Incremental ) {
+			return false;
+		}
+		$since = strtotime( (string) ( $state['since'] ?? '' ) );
+		return $since !== false && (int) $state['started_at'] - $since <= self::CONNECTION_WINDOW;
+	}
+
+	/**
+	 * One request of the search by service ids. Results go to the state as the
+	 * whole truth about those services.
+	 *
+	 * @param string[] $ids Service content ids.
+	 * @return bool True when there is nothing left to ask.
+	 */
+	private static function fetch_connections_of( array &$state, Ptv_Api_Client $client, array $ids ): bool {
 		$chunks = array_chunk( $ids, Ptv_Api_Client::ID_CHUNK );
 		if ( ! isset( $chunks[ $state['chunk_index'] ] ) ) {
-			foreach ( $state['service_ids'] as $service_id => $post_id ) {
-				Ptv_Store::set_connections( (int) $post_id, $state['connections'][ $service_id ] ?? array() );
-			}
-			// Channels already stored locally need no fetch in incremental mode unless changed (handled in step_channels).
-			self::log( $state, sprintf( 'Connections: %d found, %d distinct channels.', $state['counts']['connections'], count( $state['channel_ids'] ) ) );
-			$state['page']      = 1;
-			$state['org_index'] = 0;
 			return true;
 		}
 
 		$result = $client->search_connections( $chunks[ $state['chunk_index'] ], (int) $state['page'], self::snapshot_query( $state ) );
 		if ( is_wp_error( $result ) ) {
-			return self::fail( $state, 'connection/search', $result );
+			self::fail( $state, 'connection/search', $result );
+			return false;
 		}
 
 		foreach ( (array) ( $result['items'] ?? array() ) as $connection ) {
-			if ( ! is_array( $connection ) || empty( $connection['serviceContentId'] ) || empty( $connection['serviceChannelContentId'] ) ) {
-				continue;
+			$pair = self::connection_pair( $connection );
+			if ( $pair ) {
+				$state['connections'][ $pair[0] ][ $pair[1] ] = $connection;
+				++$state['counts']['connections'];
 			}
-			$service_id = (string) $connection['serviceContentId'];
-			$channel_id = (string) $connection['serviceChannelContentId'];
-			$state['connections'][ $service_id ][ $channel_id ] = $connection;
-			$state['channel_ids'][ $channel_id ]                = true;
-			++$state['counts']['connections'];
 		}
 
-		if ( (int) $state['page'] >= (int) ( $result['totalPages'] ?? 1 ) || empty( $result['items'] ) ) {
+		if ( self::last_page( $result, $state ) ) {
 			++$state['chunk_index'];
 			$state['page'] = 1;
 		} else {
 			++$state['page'];
 		}
 		return false;
+	}
+
+	/** One page of the connections archived since the last run, kept when their service is local and not fetched in full. */
+	private static function fetch_archived_connections( array &$state, Ptv_Api_Client $client ): bool {
+		$result = $client->archived_connections( (string) $state['since'], (int) $state['page'] );
+		if ( is_wp_error( $result ) ) {
+			self::fail( $state, 'connection/archived', $result );
+			return false;
+		}
+		foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
+			$pair = self::connection_pair( $item );
+			if ( $pair && self::merges_connections( $state, $pair[0] ) ) {
+				$state['conn_removed'][ $pair[0] ][ $pair[1] ] = true;
+			}
+		}
+		if ( self::last_page( $result, $state ) ) {
+			return true;
+		}
+		++$state['page'];
+		return false;
+	}
+
+	/** One page of the connections published since the last run, kept when their service is local and not fetched in full. */
+	private static function fetch_changed_connections( array &$state, Ptv_Api_Client $client ): bool {
+		$result = $client->search_connections_since( (string) $state['since'], (int) $state['page'], self::snapshot_query( $state ) );
+		if ( is_wp_error( $result ) ) {
+			self::fail( $state, 'connection/search', $result );
+			return false;
+		}
+		foreach ( (array) ( $result['items'] ?? array() ) as $connection ) {
+			$pair = self::connection_pair( $connection );
+			if ( $pair && self::merges_connections( $state, $pair[0] ) ) {
+				if ( ! isset( $state['conn_changed'][ $pair[0] ][ $pair[1] ] ) ) {
+					++$state['counts']['connections'];
+				}
+				$state['conn_changed'][ $pair[0] ][ $pair[1] ] = $connection;
+			}
+		}
+		if ( self::last_page( $result, $state ) ) {
+			return true;
+		}
+		++$state['page'];
+		return false;
+	}
+
+	/** @return array{0: string, 1: string}|null Service and channel content id of a connection or an archived pair. */
+	private static function connection_pair( mixed $connection ): ?array {
+		if ( ! is_array( $connection ) || empty( $connection['serviceContentId'] ) || empty( $connection['serviceChannelContentId'] ) ) {
+			return null;
+		}
+		return array( (string) $connection['serviceContentId'], (string) $connection['serviceChannelContentId'] );
+	}
+
+	/** Whether a service's stored connections are updated piece by piece in this run: it is local and was not fetched in full. */
+	private static function merges_connections( array $state, string $service_id ): bool {
+		return isset( $state['service_ids'][ $service_id ] ) && ! isset( $state['changed_services'][ $service_id ] );
+	}
+
+	private static function last_page( array $result, array $state ): bool {
+		return (int) $state['page'] >= (int) ( $result['totalPages'] ?? 1 ) || empty( $result['items'] );
+	}
+
+	/** Full run: what the API returned replaces the connections of every service. */
+	private static function store_full_connections( array &$state ): int {
+		foreach ( $state['service_ids'] as $service_id => $post_id ) {
+			$connections = $state['connections'][ $service_id ] ?? array();
+			Ptv_Store::set_connections( (int) $post_id, $connections );
+			foreach ( array_keys( $connections ) as $channel_id ) {
+				$state['channel_ids'][ (string) $channel_id ] = true;
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Incremental run: a service that changed gets the full answer, any other
+	 * service keeps its stored connections minus the archived ones plus the
+	 * published ones. Published wins over archived: the search returns only
+	 * connections that exist, so a pair in both lists was published again.
+	 *
+	 * @return int Connections removed from the local copy.
+	 */
+	private static function store_incremental_connections( array &$state ): int {
+		$removed = 0;
+		foreach ( $state['service_ids'] as $service_id => $post_id ) {
+			if ( isset( $state['changed_services'][ $service_id ] ) ) {
+				$connections = $state['connections'][ $service_id ] ?? array();
+				Ptv_Store::set_connections( (int) $post_id, $connections );
+			} else {
+				$connections = array();
+				foreach ( Ptv_Store::get_connections( (int) $post_id ) as $connection ) {
+					$pair = self::connection_pair( $connection );
+					if ( $pair ) {
+						$connections[ $pair[1] ] = $connection;
+					}
+				}
+				$changed = $state['conn_changed'][ $service_id ] ?? array();
+				$gone    = array_diff_key( array_intersect_key( $state['conn_removed'][ $service_id ] ?? array(), $connections ), $changed );
+				if ( $gone || $changed ) {
+					$connections = array_replace( array_diff_key( $connections, $gone ), $changed );
+					Ptv_Store::set_connections( (int) $post_id, $connections );
+					$removed += count( $gone );
+				}
+			}
+			// Every connected channel, also of services nothing happened to: the channels step updates the changed ones.
+			foreach ( array_keys( $connections ) as $channel_id ) {
+				$state['channel_ids'][ (string) $channel_id ] = true;
+			}
+		}
+		$state['conn_changed'] = array();
+		$state['conn_removed'] = array();
+		return $removed;
 	}
 
 	private static function step_channels( array &$state, Ptv_Api_Client $client ): bool {

@@ -36,7 +36,7 @@ test(
 			}
 		}
 		assert_same( array( 'connection/search', 'general-description/search', 'service-channel/search', 'service/search' ), paths_called( $client, '/search' ) );
-		assert_same( array( 'general-description/archived', 'service-channel/archived', 'service/archived' ), paths_called( $client, '/archived' ) );
+		assert_same( array( 'connection/archived', 'general-description/archived', 'service-channel/archived', 'service/archived' ), paths_called( $client, '/archived' ) );
 	}
 );
 

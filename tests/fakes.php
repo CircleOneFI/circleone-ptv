@@ -60,6 +60,24 @@ final class Fake_Api_Client extends Ptv_Api_Client {
 			)
 		);
 	}
+	public function search_connections_since( string $since, int $page, array $query = array() ): array|WP_Error {
+		return $this->get(
+			'connection/search',
+			$query + array(
+				'publishedAtOrAfter' => $since,
+				'page'               => $page,
+			)
+		);
+	}
+	public function archived_connections( string $since, int $page ): array|WP_Error {
+		return $this->get(
+			'connection/archived',
+			array(
+				'archivedAtOrAfter' => $since,
+				'page'              => $page,
+			)
+		);
+	}
 	public function get_service( string $id ): array|WP_Error {
 		return $this->get( 'service/' . $id );
 	}

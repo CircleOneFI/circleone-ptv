@@ -159,6 +159,42 @@ class Ptv_Api_Client {
 		);
 	}
 
+	/**
+	 * Connections of any service published at or after a moment. No service
+	 * filter: the caller keeps the ones it has a use for.
+	 *
+	 * @return array|WP_Error
+	 */
+	public function search_connections_since( string $since, int $page, array $query = array() ): array|WP_Error {
+		return $this->get(
+			'connection/search',
+			array_merge(
+				$query,
+				array(
+					'publishedAtOrAfter' => $since,
+					'page'               => $page,
+					'pageSize'           => self::PAGE_SIZE,
+				)
+			)
+		);
+	}
+
+	/**
+	 * Service and channel id pairs of connections archived at or after a moment.
+	 *
+	 * @return array|WP_Error
+	 */
+	public function archived_connections( string $since, int $page ): array|WP_Error {
+		return $this->get(
+			'connection/archived',
+			array(
+				'archivedAtOrAfter' => $since,
+				'page'              => $page,
+				'pageSize'          => self::PAGE_SIZE,
+			)
+		);
+	}
+
 	/** @return array|WP_Error */
 	public function get_service( string $id ): array|WP_Error {
 		return $this->get( 'service/' . $id );

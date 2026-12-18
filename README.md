@@ -183,9 +183,9 @@ Kaksi ajotapaa (perustelut tiedostossa [docs/adr/0002](docs/adr/0002-incremental
 |---|---|---|
 | Ajastus | klo 6, 9, 12, 15 ja 18 palvelimen cronilla (WP-Cronilla kahdesti vuorokaudessa) | kerran viikossa ja aina painikkeesta tai `wp ptv sync` |
 | Haku | vain edellisen onnistuneen ajon jälkeen julkaistu tai arkistoitu sisältö (aikaleima miinus tunti) | kaikki |
-| Liitokset | aina kokonaan, koska ne ovat halpoja ja arkistohaku ei yksilöi niitä | kaikki |
+| Liitokset | edellisen ajon jälkeen julkaistut lisätään tai korvataan ja arkistoidut poistetaan. Ajossa muuttuneen palvelun liitokset haetaan kokonaan. Jos edellisestä ajosta on yli vuorokausi, kaikkien palvelujen liitokset haetaan kokonaan | kaikki |
 | Poistot | `archived`-päätepisteistä | kaikki, mitä ajo ei nähnyt |
-| Pyyntöjä kuntakokoiselle organisaatiolle | noin 10 | noin 30 |
+| Pyyntöjä kuntakokoiselle organisaatiolle | noin 8 | noin 30 |
 
 Kummankin ajon sivutetut haut lukevat PTV:n sisällön sellaisena kuin se oli kaksi minuuttia ennen ajon alkua (`snapshotAtTimestamp`). Näin kesken ajon julkaistu tai arkistoitu sisältö ei sotke sivutusta. PTV hyväksyy vain vähintään minuutin ikäisen hetken, joten kahden viimeisen minuutin aikana julkaistu sisältö tulee mukaan vasta seuraavassa ajossa. Lokin aloitusrivi kertoo hetken (`snapshot`).
 
