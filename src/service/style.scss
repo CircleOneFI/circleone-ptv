@@ -152,10 +152,13 @@ $accent: var(--ptv-accent, #2b6cb0);
 	}
 
 	// inline-flex keeps the text in the middle when a minimum height is set.
+	// A flex container drops the space between its text and an element a theme
+	// adds after it, such as an icon, so the gap stands in for that space.
 	.ptv-channel__action .ptv-button {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		gap: var(--ptv-button-gap, 0.25em);
 		box-sizing: border-box;
 		min-height: var(--ptv-button-min-height, auto);
 		padding: var(--ptv-button-padding, 0.5em 1.25em);

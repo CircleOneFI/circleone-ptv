@@ -208,6 +208,7 @@ Painike on verkkoasioinnin ja verkkosivun kanavakortin linkki (”Siirry verkkoa
 | `--ptv-button-border-width` | `2px` | Reunuksen leveys |
 | `--ptv-button-radius` | `4px` | Kulmien pyöristys |
 | `--ptv-button-padding` | `0.5em 1.25em` | Sisäreunus |
+| `--ptv-button-gap` | `0.25em` | Tekstin ja teeman painikkeeseen lisäämän sisällön, esimerkiksi ikonin, väli. Pelkkää tekstiä sisältävään painikkeeseen ei vaikuta. |
 | `--ptv-button-min-height` | ei vähimmäiskorkeutta | Vähimmäiskorkeus reunuksineen. Teksti pysyy pystysuunnassa keskellä. |
 | `--ptv-button-weight` | `600` | Tekstin paino |
 | `--ptv-button-bg-hover` | sama kuin lepotilassa | Tausta, kun osoitin on painikkeen päällä |
