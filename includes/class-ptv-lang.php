@@ -348,8 +348,8 @@ final class Ptv_Lang {
 				'en' => 'free of charge',
 			),
 			'phone_charged'                    => array(
-				'fi' => 'pvm/mpm',
-				'sv' => 'lna/msa',
+				'fi' => 'paikallisverkkomaksu tai matkapuhelinmaksu',
+				'sv' => 'lokalnätsavgift eller mobilsamtalsavgift',
 				'en' => 'local network charge / mobile call charge',
 			),
 			'phone_extra'                      => array(

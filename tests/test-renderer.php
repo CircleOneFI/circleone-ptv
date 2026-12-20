@@ -135,7 +135,7 @@ test(
 		assert_contains( 'Gallen-Kallelankatu 12, 28100 PORI', $html );
 		assert_contains( 'PL 121, 28100 PORI', $html );
 		assert_contains( 'href="tel:0447015800"', $html );
-		assert_contains( '(pvm/mpm)', $html );
+		assert_contains( '(paikallisverkkomaksu tai matkapuhelinmaksu)', $html );
 		assert_contains( 'mailto:kirjasto@pori.fi', $html );
 		assert_contains( 'ma 9.00–20.00', $html );
 		assert_contains( 'class="ptv-button" target="_blank" rel="noopener noreferrer">Siirry verkkoasiointiin</a>', $html );

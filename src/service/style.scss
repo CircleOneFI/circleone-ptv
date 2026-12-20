@@ -45,6 +45,11 @@
 
 	.ptv-contact {
 		margin-block: 0.25em;
+
+		// A grouped phone number stays on one line.
+		a[href^="tel:"] {
+			white-space: nowrap;
+		}
 	}
 
 	// Grouped contact list: one label, then its values.

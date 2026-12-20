@@ -289,7 +289,11 @@ final class Ptv_Channel_Renderer {
 		if ( $dial !== '' && $dial[0] !== '+' ) {
 			$dial = '+' . ltrim( $dial, '0' );
 		}
-		$full  = $dial !== '' && $type !== 'DomesticPhone' ? $dial . ' ' . $number : $number;
+		// Finnish landline and mobile numbers in groups; anything else as PTV has it.
+		$full = Ptv_Phone::format( $type === 'DomesticPhone' ? '' : $dial, $number, $lang );
+		if ( $full === '' ) {
+			$full = $dial !== '' && $type !== 'DomesticPhone' ? $dial . ' ' . $number : $number;
+		}
 		$label = match ( $type ) {
 			'Fax'   => 'fax',
 			'Sms'   => 'sms',

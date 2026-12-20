@@ -144,6 +144,7 @@ Renderöinti noudattaa PTV:n käsittelysääntöjä:
 - Vain palveluun liitetyt kanavat näytetään. Pohjakuvauksen kanavaehdotuksia ei näytetä.
 - Jos kuvaus alkaa samalla tekstillä kuin tiivistelmä, toisto poistetaan.
 - Palvelukielet, saatavuusalue ja postitoimipaikka näytetään koodistojen nimillä. Koodia, jolle ei ole nimeä, ei näytetä lukijalle, ja rivi, jolle ei jää yhtään nimeä, jää pois.
+- Suomalainen lanka- tai matkapuhelinnumero näytetään ryhmiteltynä: suomen- ja ruotsinkielisellä sivulla kansallisessa muodossa (`02 83 281`, `044 517 1014`), muilla kielillä kansainvälisessä (`+358 2 83 281`). Linkin `tel:`-osoite on aina kansainvälinen. Muut numerot, kuten ulkomaiset, palvelunumerot (0800, 0600), yritysnumerot (010, 020, 029) ja pituudeltaan poikkeavat, näytetään sellaisina kuin ne ovat PTV:ssä.
 
 Lohko tallentaa sivulle vain palvelun tunnuksen ja valinnat:
 
@@ -348,6 +349,7 @@ includes/
   class-ptv-renderer.php   palvelun renderöinti HTML:ksi
   class-ptv-channel-renderer.php  kanavakortti: yhteystiedot, osoitteet, palveluajat, lomakkeet
   class-ptv-html.php       yhteiset HTML-apurit (linkit, muotoiltu teksti)
+  class-ptv-phone.php      suomalaisten puhelinnumeroiden ryhmittely
   class-ptv-codes.php      koodistot ja organisaatioiden nimet
   class-ptv-hours.php      palveluaikojen muotoilu
   class-ptv-markdown.php   PTV:n Markdown-kenttien renderöinti

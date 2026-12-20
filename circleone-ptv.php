@@ -51,6 +51,7 @@ require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-hours.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-translator.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/enum-ptv-channel-type.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-html.php';
+require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-phone.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-channel-renderer.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-renderer.php';
 require_once CIRCLEONE_PTV_DIR . '/includes/class-ptv-admin.php';

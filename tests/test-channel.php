@@ -15,7 +15,7 @@ test(
 			array(
 				'Verkkosivu'   => array( 'Kirjaston sivut' ),
 				'Sähköposti'   => array( 'kirjasto@pori.fi' ),
-				'Puhelin'      => array( '044 701 5800 (pvm/mpm)' ),
+				'Puhelin'      => array( '044 701 5800 (paikallisverkkomaksu tai matkapuhelinmaksu)' ),
 				'Käyntiosoite' => array( 'Gallen-Kallelankatu 12, 28100 PORI' ),
 				'Postiosoite'  => array( 'PL 121, 28100 PORI' ),
 			),
@@ -194,15 +194,107 @@ test(
 		assert_same(
 			array(
 				'Verkkosivu'   => array( 'https://pori.fi/neuvonta' ),
-				'Puhelin'      => array( '0800 123 456 (maksuton, ma-pe)', '+358 2 621 5888 (lisämaksullinen, 1,99 €/min)' ),
-				'Tekstiviesti' => array( '+358 040 123 4567' ),
-				'Faksi'        => array( '+358 02 621 0000' ),
+				'Puhelin'      => array( '0800 123 456 (maksuton, ma-pe)', '02 621 5888 (lisämaksullinen, 1,99 €/min)' ),
+				'Tekstiviesti' => array( '040 123 4567' ),
+				'Faksi'        => array( '02 621 0000' ),
 			),
 			contact_rows( $html )
 		);
 		assert_contains( '<a href="tel:+3580800123456">0800 123 456</a>', $html, 'domestic numbers link with the dial code but show without it' );
-		assert_contains( '<a href="tel:+35826215888">+358 2 621 5888</a>', $html );
-		assert_contains( '<dd class="ptv-contact ptv-contact--fax">+358 02 621 0000</dd>', $html, 'faxes are not links' );
+		assert_contains( '<a href="tel:+35826215888">02 621 5888</a>', $html, 'the link keeps the dial code, the text is in national form' );
+		assert_contains( '<dd class="ptv-contact ptv-contact--fax">02 621 0000</dd>', $html, 'faxes are not links and follow the same form' );
+		assert_contains( '<a href="tel:+3580401234567">040 123 4567</a>', $html, 'sms numbers too' );
+	}
+);
+
+/** Telephone channel whose only content is the given phone numbers. */
+function phone_channel( array $numbers ): array {
+	return array(
+		'contentId'          => 'tel-1',
+		'serviceChannelType' => 'TelephoneService',
+		'languageVersions'   => array(
+			'fi' => array(
+				'name'         => 'Vaihde',
+				'phoneNumbers' => $numbers,
+			),
+		),
+	);
+}
+
+function phone_number( string $number, string $dial_code = '358', string $type = 'InternationalPhone' ): array {
+	return array(
+		'type'                  => $type,
+		'number'                => $number,
+		'chargeType'            => null,
+		'chargeDescription'     => null,
+		'additionalInformation' => null,
+	) + ( $dial_code !== '' ? array( 'dialCode' => $dial_code ) : array() );
+}
+
+test(
+	'channel: Finnish phone numbers are grouped, national in Finnish and Swedish, international elsewhere',
+	function () {
+		$tel = phone_channel( array( phone_number( '283281' ), phone_number( '445171014' ), phone_number( '91234567' ) ) );
+
+		$fi = Ptv_Channel_Renderer::render( $tel, array(), 'fi' );
+		assert_same( array( '02 83 281', '044 517 1014', '09 123 4567' ), contact_rows( $fi )['Puhelin'] );
+		assert_contains( '<a href="tel:+358283281">02 83 281</a>', $fi, 'the link stays international and without spaces' );
+		assert_contains( '<a href="tel:+358445171014">044 517 1014</a>', $fi );
+
+		$sv = Ptv_Channel_Renderer::render( $tel, array(), 'sv' );
+		assert_same( array( '02 83 281', '044 517 1014', '09 123 4567' ), contact_rows( $sv )['Telefon'] );
+
+		$en = Ptv_Channel_Renderer::render( $tel, array(), 'en' );
+		assert_same( array( '+358 2 83 281', '+358 44 517 1014', '+358 9 123 4567' ), contact_rows( $en )['Telephone'] );
+		assert_contains( '<a href="tel:+358283281">+358 2 83 281</a>', $en );
+	}
+);
+
+test(
+	'channel: a domestic number without a dial code is grouped by the same rule',
+	function () {
+		$tel  = phone_channel( array( phone_number( '0283281', '', 'DomesticPhone' ), phone_number( '0505551234', '', 'DomesticPhone' ), phone_number( '013 123 456', '', 'DomesticPhone' ) ) );
+		$html = Ptv_Channel_Renderer::render( $tel, array(), 'fi' );
+		assert_same( array( '02 83 281', '050 555 1234', '013 123 456' ), contact_rows( $html )['Puhelin'] );
+		assert_contains( '<a href="tel:0283281">02 83 281</a>', $html, 'the link is what it was before' );
+		assert_same( array( '+358 2 83 281', '+358 50 555 1234', '+358 13 123 456' ), contact_rows( Ptv_Channel_Renderer::render( $tel, array(), 'en' ) )['Telephone'] );
+	}
+);
+
+test(
+	'channel: a number that is not a plain Finnish landline or mobile number is shown as PTV has it',
+	function () {
+		$tel  = phone_channel(
+			array(
+				phone_number( '0800123456', '', 'DomesticPhone' ), // free service number
+				phone_number( '116117', '', 'DomesticPhone' ), // short number
+				phone_number( '295123456' ), // 029 company number, not area 02
+				phone_number( '201234567' ), // 020 company number
+				phone_number( '101234567' ), // 010 company number
+				phone_number( '600123456' ), // 0600 service number
+				phone_number( '812345678', '46' ), // Swedish
+				phone_number( '21' ), // too short
+				phone_number( '4412345678901' ), // too long
+				phone_number( '02-83281 / 123', '', 'DomesticPhone' ), // two numbers in one field
+			)
+		);
+		$html = Ptv_Channel_Renderer::render( $tel, array(), 'fi' );
+		assert_same(
+			array( '0800123456', '116117', '+358 295123456', '+358 201234567', '+358 101234567', '+358 600123456', '+46 812345678', '+358 21', '+358 4412345678901', '02-83281 / 123' ),
+			contact_rows( $html )['Puhelin']
+		);
+	}
+);
+
+test(
+	'channel: the call charge is written out in Finnish and Swedish',
+	function () {
+		$number               = phone_number( '283281' );
+		$number['chargeType'] = 'Charged';
+		$tel                  = phone_channel( array( $number ) );
+		assert_same( array( '02 83 281 (paikallisverkkomaksu tai matkapuhelinmaksu)' ), contact_rows( Ptv_Channel_Renderer::render( $tel, array(), 'fi' ) )['Puhelin'] );
+		assert_same( array( '02 83 281 (lokalnätsavgift eller mobilsamtalsavgift)' ), contact_rows( Ptv_Channel_Renderer::render( $tel, array(), 'sv' ) )['Telefon'] );
+		assert_same( array( '+358 2 83 281 (local network charge / mobile call charge)' ), contact_rows( Ptv_Channel_Renderer::render( $tel, array(), 'en' ) )['Telephone'] );
 	}
 );
 

@@ -568,6 +568,7 @@ require_once __DIR__ . '/../includes/class-ptv-codes.php';
 require_once __DIR__ . '/../includes/class-ptv-translator.php';
 require_once __DIR__ . '/../includes/enum-ptv-channel-type.php';
 require_once __DIR__ . '/../includes/class-ptv-html.php';
+require_once __DIR__ . '/../includes/class-ptv-phone.php';
 require_once __DIR__ . '/../includes/class-ptv-channel-renderer.php';
 require_once __DIR__ . '/../includes/class-ptv-renderer.php';
 require_once __DIR__ . '/../includes/class-ptv-logger.php';
