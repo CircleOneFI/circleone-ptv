@@ -4,13 +4,19 @@ Tags: ptv, palvelutietovaranto, suomi.fi, blocks
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.3.0
+Stable tag: 0.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Tuo Suomi.fi-palvelutietovarannon (PTV) palvelut sivustolle ja näyttää palvelun tiedot lohkona asiointikanavineen.
 
 == Changelog ==
+
+= 0.4.0 =
+* The sync fetches the code lists (languages, municipalities, regions, wellbeing services counties, postal codes). A full run refreshes them and an incremental run fetches the ones that are missing, so "wp ptv codes" is no longer needed after installing. A full run makes about 60 more requests.
+* A code without a name is never shown to the reader: the language or area is left out, and so is a row with no names left. The settings page and "wp ptv status" tell whether the code lists are loaded and when.
+* Finnish landline and mobile numbers are shown in groups: in national form on Finnish and Swedish pages ("02 83 281") and in international form elsewhere ("+358 2 83 281"). Other numbers are shown as before. The call charge is written out in Finnish and Swedish.
+* A theme can style the block with 45 --ptv-* custom properties set on any ancestor of the block, for example body. README lists them. Without them the block looks as it did in 0.3.0.
 
 = 0.3.0 =
 * Every search of a sync run reads PTV as it was at one moment (snapshotAtTimestamp), so content published or archived during the run cannot duplicate or drop items between pages.
