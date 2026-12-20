@@ -8,7 +8,7 @@ Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Syncs Suomi.fi Palvelutietovaranto (PTV v12) services to WordPress and provides a block for showing a service with its channels.
+Tuo Suomi.fi-palvelutietovarannon (PTV) palvelut sivustolle ja näyttää palvelun tiedot lohkona asiointikanavineen.
 
 == Changelog ==
 
