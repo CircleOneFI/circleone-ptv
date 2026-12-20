@@ -260,8 +260,9 @@ test(
 		assert_same( Ptv_Sync_Step::Channels, Ptv_Sync_Step::Connections->next( $inc ) );
 		assert_same( Ptv_Sync_Step::Gds, Ptv_Sync_Step::Channels->next( $full ) );
 		assert_same( Ptv_Sync_Step::Organizations, Ptv_Sync_Step::Gds->next( $full ) );
-		assert_same( Ptv_Sync_Step::Translate, Ptv_Sync_Step::Organizations->next( $full ), 'full runs have nothing to archive' );
-		assert_same( Ptv_Sync_Step::Archived, Ptv_Sync_Step::Organizations->next( $inc ) );
+		assert_same( Ptv_Sync_Step::Codes, Ptv_Sync_Step::Organizations->next( $full ) );
+		assert_same( Ptv_Sync_Step::Translate, Ptv_Sync_Step::Codes->next( $full ), 'full runs have nothing to archive' );
+		assert_same( Ptv_Sync_Step::Archived, Ptv_Sync_Step::Codes->next( $inc ) );
 		assert_same( Ptv_Sync_Step::Translate, Ptv_Sync_Step::Archived->next( $inc ) );
 		assert_same( Ptv_Sync_Step::Cleanup, Ptv_Sync_Step::Translate->next( $full ) );
 		assert_same( Ptv_Sync_Step::Done, Ptv_Sync_Step::Translate->next( $inc ), 'incremental runs never delete unseen posts' );

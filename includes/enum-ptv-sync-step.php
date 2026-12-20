@@ -18,6 +18,7 @@ enum Ptv_Sync_Step: string {
 	case Channels      = 'channels';
 	case Gds           = 'gds';
 	case Organizations = 'organizations';
+	case Codes         = 'codes';
 	case Archived      = 'archived';
 	case Translate     = 'translate';
 	case Cleanup       = 'cleanup';

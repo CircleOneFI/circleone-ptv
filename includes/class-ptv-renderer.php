@@ -256,7 +256,7 @@ final class Ptv_Renderer {
 				$names[] = Ptv_Codes::name( $list, (string) $code, $lang );
 			}
 		}
-		return implode( ', ', array_unique( $names ) );
+		return implode( ', ', array_unique( array_filter( $names, static fn( string $name ): bool => $name !== '' ) ) );
 	}
 
 	private static function organizations_section( array $service, string $lang ): string {
@@ -357,8 +357,7 @@ final class Ptv_Renderer {
 
 	/** Organisation name from the code lists the sync fills; unknown ids give an empty string so the row is left out. */
 	private static function organization_name( string $org_id, string $lang ): string {
-		$name = Ptv_Codes::name( 'organization', $org_id, $lang );
-		return $name === $org_id ? '' : $name;
+		return Ptv_Codes::name( 'organization', $org_id, $lang );
 	}
 
 	private static function notice( string $message, string $wrapper_attributes ): string {

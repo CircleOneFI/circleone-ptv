@@ -458,14 +458,10 @@ final class Ptv_Channel_Renderer {
 	}
 
 	/**
-	 * Post office name for a postal code. Populated by the optional postal
-	 * code sync; falls back to empty so the address still renders.
+	 * Post office name for a postal code from the code lists the sync fills.
+	 * Empty when the code has no name, so the address still renders.
 	 */
 	private static function post_office( string $postal_code, string $lang ): string {
-		if ( $postal_code === '' ) {
-			return '';
-		}
-		$name = Ptv_Codes::name( 'postal', $postal_code, $lang );
-		return $name === $postal_code ? '' : $name;
+		return $postal_code === '' ? '' : Ptv_Codes::name( 'postal', $postal_code, $lang );
 	}
 }

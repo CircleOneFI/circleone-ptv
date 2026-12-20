@@ -108,6 +108,23 @@ test(
 );
 
 test(
+	'channel: without code lists the card shows no language codes and the address has no post office',
+	function () {
+		$GLOBALS['ptv_test_options']['ptv_codes'] = array();
+		$loc                                      = location_channel();
+		$loc['serviceLanguages']                  = array( 'fi', 'sv' );
+		$html                                     = Ptv_Channel_Renderer::render( $loc, array(), 'fi' );
+		assert_not_contains( 'Palvelukielet', $html );
+		assert_same( array( 'Gallen-Kallelankatu 12, 28100' ), contact_rows( $html )['Käyntiosoite'] );
+
+		ptv_codes_fixture();
+		$loc['serviceLanguages'] = array( 'fi', 'ru' );
+		$html                    = Ptv_Channel_Renderer::render( $loc, array(), 'fi' );
+		assert_contains( 'Palvelukielet</span> suomi</div>', $html, 'only the language that has a name' );
+	}
+);
+
+test(
 	'channel: repeated contact labels are grouped into one label with several values',
 	function () {
 		ptv_codes_fixture();

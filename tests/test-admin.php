@@ -47,3 +47,21 @@ test(
 		assert_same( $once, Ptv_Admin::sanitize( $once ) );
 	}
 );
+
+test(
+	'admin: the status table tells whether the code lists are loaded and when',
+	function () {
+		$GLOBALS['ptv_test_options'] = array();
+		assert_same( 'Ei ladattu. Seuraava synkronointi hakee ne.', Ptv_Admin::codes_status_text() );
+
+		foreach ( array( 'language', 'municipality', 'region' ) as $list ) {
+			Ptv_Codes::store_names( $list, array( 'x' => array( 'fi' => 'nimi' ) ) );
+		}
+		assert_same( 'Osa puuttuu: hyvinvointialueet, postinumerot. Seuraava synkronointi hakee ne.', Ptv_Admin::codes_status_text() );
+
+		Ptv_Codes::store_names( 'wellbeing', array( 'x' => array( 'fi' => 'nimi' ) ) );
+		Ptv_Codes::store_names( 'postal', array( 'x' => array( 'fi' => 'nimi' ) ) );
+		assert_same( 'Ladattu ' . wp_date( 'j.n.Y H:i', Ptv_Codes::updated_at() ) . '.', Ptv_Admin::codes_status_text() );
+		$GLOBALS['ptv_test_options'] = array();
+	}
+);

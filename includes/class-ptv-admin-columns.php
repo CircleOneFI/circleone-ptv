@@ -74,8 +74,7 @@ final class Ptv_Admin_Columns {
 		if ( $org_id === '' ) {
 			return '';
 		}
-		$name = Ptv_Codes::name( 'organization', $org_id, 'fi' );
-		return $name === $org_id ? '' : $name;
+		return Ptv_Codes::name( 'organization', $org_id, 'fi' );
 	}
 
 	/** "uk (31.10.2026), en (30.10.2026)" from the _ptv_mt map. */

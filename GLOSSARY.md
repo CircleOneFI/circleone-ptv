@@ -56,6 +56,10 @@ _Avoid_: osittainen päivitys, delta
 Sivuston tietokantaan tallennettu PTV-sisältö, josta lohkot renderöidään ilman rajapintakutsuja.
 _Avoid_: välimuisti, cache
 
+**Koodisto**:
+PTV:n luettelo, joka antaa koodille nimen. Lisäosa käyttää viittä koodistoa: kielet, kunnat, maakunnat, hyvinvointialueet ja postinumerot. Synkronointi tallentaa ne paikalliseen kopioon, ja lohko näyttää lukijalle nimen, ei koskaan koodia.
+_Avoid_: koodilista, luokitus
+
 **Palvelulohko** (`ptv/service`):
 Gutenberg-lohko, joka näyttää yhden palvelun tiedot asiointikanavineen sisällöntuottajan valitsemalla sivulla.
 

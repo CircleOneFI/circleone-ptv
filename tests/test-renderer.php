@@ -396,6 +396,33 @@ test(
 );
 
 test(
+	'renderer: a code without a name is never shown, and a row with no names is left out',
+	function () {
+		$f = ptv_fixture();
+		ptv_codes_fixture();
+		$svc                     = $f['service'];
+		$svc['serviceLanguages'] = array( 'fi', 'ru' );
+		$svc['area']             = array(
+			'areaType'                  => 'LimitedArea',
+			'municipalities'            => array( '783', '999' ),
+			'regions'                   => array( '04' ),
+			'wellbeingServicesCounties' => array(),
+		);
+		Ptv_Store::put( Ptv_Store::CPT_SERVICE, $svc );
+		$html = Ptv_Renderer::render( array( 'serviceId' => $svc['contentId'] ), '' );
+		assert_contains( 'Palvelukielet</span> suomi</div>', $html, 'the language without a name is dropped' );
+		assert_contains( 'Saatavilla alueella</span> Säkylä</div>', $html, 'the municipality and region without names are dropped' );
+
+		// A site whose code lists were never loaded: no row rather than "fi" and "783".
+		$GLOBALS['ptv_test_options']['ptv_codes'] = array();
+		$html                                     = Ptv_Renderer::render( array( 'serviceId' => $svc['contentId'] ), '' );
+		assert_not_contains( 'Palvelukielet', $html );
+		assert_not_contains( 'Saatavilla alueella', $html );
+		assert_not_contains( '783', $html );
+	}
+);
+
+test(
 	'renderer: whole country area and toggles off',
 	function () {
 		$f = ptv_fixture();

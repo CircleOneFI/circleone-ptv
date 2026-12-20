@@ -72,6 +72,14 @@ final class Ptv_Cli {
 		WP_CLI::log( 'Last success: ' . ( ! empty( $last['finished_at'] ) ? wp_date( 'Y-m-d H:i', (int) $last['finished_at'] ) . ' (' . ( $last['mode'] ?? '?' ) . ')' : 'never' ) );
 		WP_CLI::log( 'Last full:    ' . ( ! empty( $last['full_started_at'] ) ? wp_date( 'Y-m-d H:i', (int) $last['full_started_at'] ) : 'never' ) );
 		WP_CLI::log( sprintf( 'Local:        %d services, %d channels, %d general descriptions', Ptv_Store::count( Ptv_Store::CPT_SERVICE ), Ptv_Store::count( Ptv_Store::CPT_CHANNEL ), Ptv_Store::count( Ptv_Store::CPT_GD ) ) );
+		$codes = Ptv_Codes::status();
+		WP_CLI::log(
+			'Code lists:   ' . match ( true ) {
+				$codes['loaded']         => 'loaded ' . wp_date( 'Y-m-d H:i', $codes['updated_at'] ),
+				$codes['updated_at'] > 0 => 'incomplete, missing: ' . implode( ', ', $codes['missing'] ) . ' (the next sync fetches them)',
+				default                  => 'not loaded (the next sync fetches them)',
+			}
+		);
 		WP_CLI::log( 'Next incr.:   ' . self::when( wp_next_scheduled( Ptv_Sync::CRON_SCHEDULED ) ) );
 		WP_CLI::log( 'Next full:    ' . self::when( wp_next_scheduled( Ptv_Sync::CRON_FULL ) ) );
 		WP_CLI::log( 'Translation:  ' . ( Ptv_Translator::is_available() ? 'Polylang Pro DeepL available' : 'not available' ) . ', scope=' . Ptv_Settings::get( 'translation_scope' ) . ', budget=' . (int) Ptv_Settings::get( 'translation_char_budget' ) );
@@ -264,6 +272,8 @@ final class Ptv_Cli {
 	/**
 	 * Download the code lists (languages, municipalities, regions, wellbeing
 	 * services counties, postal codes) used to show names instead of codes.
+	 * A full sync does this too, and an incremental sync fetches the lists
+	 * that are missing; this command refreshes them at once.
 	 *
 	 * @alias postal-codes
 	 */

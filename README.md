@@ -111,8 +111,9 @@ Paina **Synkronoi nyt (täysi)** tai aja:
 
 ```bash
 wp ptv sync
-wp ptv codes   # koodistot: kielten, kuntien, alueiden ja postitoimipaikkojen nimet
 ```
+
+Sama ajo hakee myös koodistot eli kielten, kuntien, alueiden ja postitoimipaikkojen nimet. Erillistä komentoa ei tarvita.
 
 ### 6. Lisää lohko sivulle
 
@@ -142,6 +143,7 @@ Renderöinti noudattaa PTV:n käsittelysääntöjä:
 - Liitoksen palveluajat, yhteystiedot ja maksullisuus korvaavat kanavan omat tiedot, kun ne on annettu.
 - Vain palveluun liitetyt kanavat näytetään. Pohjakuvauksen kanavaehdotuksia ei näytetä.
 - Jos kuvaus alkaa samalla tekstillä kuin tiivistelmä, toisto poistetaan.
+- Palvelukielet, saatavuusalue ja postitoimipaikka näytetään koodistojen nimillä. Koodia, jolle ei ole nimeä, ei näytetä lukijalle, ja rivi, jolle ei jää yhtään nimeä, jää pois.
 
 Lohko tallentaa sivulle vain palvelun tunnuksen ja valinnat:
 
@@ -160,8 +162,9 @@ stateDiagram-v2
     connections --> channels
     channels --> gds
     gds --> organizations
-    organizations --> archived: inkrementaalinen
-    organizations --> translate: täysi
+    organizations --> codes
+    codes --> archived: inkrementaalinen
+    codes --> translate: täysi
     archived --> translate
     translate --> cleanup: täysi
     translate --> [*]: inkrementaalinen
@@ -172,6 +175,7 @@ stateDiagram-v2
     state "channels: kanavat, ensin oman organisaation haku, sitten yksittäin" as channels
     state "gds: pohjakuvaukset" as gds
     state "organizations: palveluissa mainittujen organisaatioiden nimet" as organizations
+    state "codes: koodistot eli kielten, kuntien, alueiden ja postitoimipaikkojen nimet" as codes
     state "archived: arkistoidun sisällön poisto" as archived
     state "translate: puuttuvien kieliversioiden konekäännös" as translate
     state "cleanup: poistetaan sisältö, jota PTV ei enää palauttanut" as cleanup
@@ -184,10 +188,13 @@ Kaksi ajotapaa (perustelut tiedostossa [docs/adr/0002](docs/adr/0002-incremental
 | Ajastus | klo 6, 9, 12, 15 ja 18 palvelimen cronilla (WP-Cronilla kahdesti vuorokaudessa) | kerran viikossa ja aina painikkeesta tai `wp ptv sync` |
 | Haku | vain edellisen onnistuneen ajon jälkeen julkaistu tai arkistoitu sisältö (aikaleima miinus tunti) | kaikki |
 | Liitokset | edellisen ajon jälkeen julkaistut lisätään tai korvataan ja arkistoidut poistetaan. Ajossa muuttuneen palvelun liitokset haetaan kokonaan. Jos edellisestä ajosta on yli vuorokausi, kaikkien palvelujen liitokset haetaan kokonaan | kaikki |
+| Koodistot | vain ne, joita ei ole vielä ladattu | kaikki |
 | Poistot | `archived`-päätepisteistä | kaikki, mitä ajo ei nähnyt |
-| Pyyntöjä kuntakokoiselle organisaatiolle | noin 8 | noin 30 |
+| Pyyntöjä kuntakokoiselle organisaatiolle | noin 8 | noin 90, joista noin 60 on koodistojen sivuja |
 
 Kummankin ajon sivutetut haut lukevat PTV:n sisällön sellaisena kuin se oli kaksi minuuttia ennen ajon alkua (`snapshotAtTimestamp`). Näin kesken ajon julkaistu tai arkistoitu sisältö ei sotke sivutusta. PTV hyväksyy vain vähintään minuutin ikäisen hetken, joten kahden viimeisen minuutin aikana julkaistu sisältö tulee mukaan vasta seuraavassa ajossa. Lokin aloitusrivi kertoo hetken (`snapshot`).
+
+Koodistoja on viisi: kielet, kunnat, maakunnat, hyvinvointialueet ja postinumerot. Niillä lohko näyttää koodin sijasta nimen, esimerkiksi ”Säkylä” eikä ”783”. Postinumeroita on noin 5 100, ja rajapinta antaa sata riviä kerralla, joten koodistot ovat täyden ajon suurin osa. Jos koodiston haku epäonnistuu, ajo jatkuu, aiemmin ladattu koodisto pysyy käytössä ja loki kertoo virheen. Puuttuvan koodiston hakee seuraava ajo, myös inkrementaalinen.
 
 Jos täyttä ajoa ei ole koskaan tehty, inkrementaalinen ajo muuttuu täydeksi. Jos ajo epäonnistuu (esimerkiksi avain on vanhentunut), vanha paikallinen sisältö pysyy käytössä, mitään ei poisteta ja ylläpitäjä saa sähköpostin.
 
@@ -239,7 +246,7 @@ wp ptv status   # näyttää DeepL-kiintiön käytön
 
 ## Ylläpito ja valvonta
 
-**Asetussivu** (PTV > Asetukset ja synkronointi) näyttää synkronoinnin tilan, viimeisimmän onnistuneen ajon, paikallisen sisällön määrät, seuraavat ajastukset, DeepL-kiintiön ja viimeisimmän ajon lokin.
+**Asetussivu** (PTV > Asetukset ja synkronointi) näyttää synkronoinnin tilan, viimeisimmän onnistuneen ajon, paikallisen sisällön määrät, koodistojen lataushetken, seuraavat ajastukset, DeepL-kiintiön ja viimeisimmän ajon lokin.
 
 **Vikailmoitukset**: jokaisesta epäonnistuneesta ajosta lähtee sähköposti sivuston ylläpitäjälle (tai asetuksissa annettuun osoitteeseen) ja toinen viesti, kun synkronointi onnistuu taas. Ylläpidossa näkyy pysyvä varoitus, kunnes ajo onnistuu, ja varoitus, jos viimeisin onnistunut ajo on yli kahden vuorokauden takana.
 
@@ -267,12 +274,12 @@ Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data
 | Komento | Tarkoitus |
 |---|---|
 | `wp ptv sync [--incremental] [--force]` | Aja synkronointi loppuun ja tulosta loki. Oletus on täysi ajo. |
-| `wp ptv status` | Tila, viimeisimmät ajot, paikallinen sisältö, ajastukset, DeepL-kiintiö |
+| `wp ptv status` | Tila, viimeisimmät ajot, paikallinen sisältö, koodistojen lataushetki, ajastukset, DeepL-kiintiö |
 | `wp ptv ping` | Testaa rajapintayhteys ja avain |
 | `wp ptv translate [<service-id>] [--lang=uk,en] [--budget=<merkit>] [--dry-run] [--reset]` | Konekäännä yksi palvelu tai kaikki laajuuden mukaiset. `--reset` tyhjentää tallennetut käännökset ensin, jolloin kaikki tekstit lähetetään uudestaan. |
 | `wp ptv clear-translations [<service-id>] [--lang=uk] [--all]` | Poista tallennetut konekäännökset; seuraava synkronointi tai `translate` kääntää ne uudelleen |
 | `wp ptv log [--lines=<n>]` | Lokitiedoston viimeiset rivit |
-| `wp ptv codes` | Lataa koodistot (kielet, kunnat, maakunnat, hyvinvointialueet, postinumerot), joilla koodit näytetään niminä |
+| `wp ptv codes` | Lataa koodistot (kielet, kunnat, maakunnat, hyvinvointialueet, postinumerot) heti. Synkronointi hakee ne muutenkin, joten komentoa tarvitaan vain, kun koodistot halutaan päivittää odottamatta seuraavaa ajoa. |
 
 ### Vakiot (wp-config.php)
 
@@ -341,6 +348,7 @@ includes/
   class-ptv-renderer.php   palvelun renderöinti HTML:ksi
   class-ptv-channel-renderer.php  kanavakortti: yhteystiedot, osoitteet, palveluajat, lomakkeet
   class-ptv-html.php       yhteiset HTML-apurit (linkit, muotoiltu teksti)
+  class-ptv-codes.php      koodistot ja organisaatioiden nimet
   class-ptv-hours.php      palveluaikojen muotoilu
   class-ptv-markdown.php   PTV:n Markdown-kenttien renderöinti
   class-ptv-lang.php       kielen valinta ja käyttöliittymätekstit
@@ -383,7 +391,7 @@ Julkaisun liitteenä on myös ohjelmistoluettelo (SBOM) kahdessa muodossa: `sbom
 | Sivulla "Palvelua ei löydy" | Palvelu on arkistoitu PTV:ssä tai poistettu paikallisesta kopiosta. Valitse toinen palvelu. |
 | Konekäännös ei toimi | Polylang Pron konekäännös ei ole päällä tai DeepL-avain puuttuu Polylangin asetuksista. Asetussivu näyttää tilan. |
 | DeepL-kiintiö kuluu liikaa | Pienennä merkkibudjettia, rajaa laajuus lohkoissa käytettyihin palveluihin ja katso `wp ptv translate --dry-run` ennen ajoa. |
-| Osoitteissa ei näy postitoimipaikkaa, tai kielet ja alueet näkyvät koodeina | Aja `wp ptv codes`. |
+| Palvelukielet tai saatavuusalue puuttuvat lohkosta, tai osoitteissa ei näy postitoimipaikkaa | Koodistoja ei ole ladattu tai niiden haku on epäonnistunut. Asetussivun rivi Koodistot ja `wp ptv status` kertovat tilan. Seuraava synkronointi hakee puuttuvat koodistot, ja `wp ptv codes` hakee ne heti. |
 
 ## Lisenssi
 

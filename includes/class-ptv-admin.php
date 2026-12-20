@@ -196,6 +196,28 @@ final class Ptv_Admin {
 		return substr( $key, 0, 4 ) . str_repeat( '•', 6 ) . ' (' . strlen( $key ) . ' merkkiä)';
 	}
 
+	/** Whether the code lists are loaded and when, for the status table. */
+	public static function codes_status_text(): string {
+		$status = Ptv_Codes::status();
+		if ( $status['loaded'] ) {
+			/* translators: %s: date and time the code lists were last loaded */
+			return sprintf( __( 'Ladattu %s.', 'circleone-ptv' ), wp_date( 'j.n.Y H:i', $status['updated_at'] ) );
+		}
+		if ( $status['updated_at'] === 0 ) {
+			return __( 'Ei ladattu. Seuraava synkronointi hakee ne.', 'circleone-ptv' );
+		}
+		$labels = array(
+			'language'     => __( 'kielet', 'circleone-ptv' ),
+			'municipality' => __( 'kunnat', 'circleone-ptv' ),
+			'region'       => __( 'maakunnat', 'circleone-ptv' ),
+			'wellbeing'    => __( 'hyvinvointialueet', 'circleone-ptv' ),
+			'postal'       => __( 'postinumerot', 'circleone-ptv' ),
+		);
+		$names  = array_map( static fn( string $list_name ): string => $labels[ $list_name ] ?? $list_name, $status['missing'] );
+		/* translators: %s: comma separated names of the missing code lists */
+		return sprintf( __( 'Osa puuttuu: %s. Seuraava synkronointi hakee ne.', 'circleone-ptv' ), implode( ', ', $names ) );
+	}
+
 	public static function render_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
@@ -271,6 +293,10 @@ final class Ptv_Admin {
 							);
 							?>
 						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Koodistot', 'circleone-ptv' ); ?></th>
+						<td><?php echo esc_html( self::codes_status_text() ); ?> <span class="description"><?php esc_html_e( 'Kielten, kuntien, alueiden ja postitoimipaikkojen nimet. Koodia, jolle ei ole nimeä, ei näytetä sivulla.', 'circleone-ptv' ); ?></span></td>
 					</tr>
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Seuraava ajastettu synkronointi', 'circleone-ptv' ); ?></th>

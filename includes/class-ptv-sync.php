@@ -15,7 +15,8 @@
  * The run is a resumable state machine so it survives PHP time limits: each
  * tick does a bounded number of API requests and reschedules itself. Steps:
  *
- *   services -> connections -> channels -> gds -> archived -> translate -> cleanup
+ *   services -> connections -> channels -> gds -> organizations -> codes
+ *            -> archived -> translate -> cleanup
  *
  * @package CircleOnePtv
  */
@@ -302,6 +303,8 @@ final class Ptv_Sync {
 			'gd_phase'         => 0,
 			'org_phase'        => 0,
 			'org_ids'          => array(), // content id => true|'done'|'failed'
+			'code_lists'       => null, // code lists still to fetch in this run, null until the codes step decides
+			'code_names'       => array(), // code => name of the list being fetched, from the pages read so far
 			'archive_index'    => 0,
 			'service_ids'      => array(), // content id => post id (all local services after the services step)
 			'changed_services' => array(),
@@ -323,6 +326,7 @@ final class Ptv_Sync {
 				'channels'      => 0,
 				'gds'           => 0,
 				'organizations' => 0,
+				'codes'         => 0,
 				'deleted'       => 0,
 				'translated'    => 0,
 			),
@@ -542,6 +546,7 @@ final class Ptv_Sync {
 					Ptv_Sync_Step::Channels      => self::step_channels( $state, $client ),
 					Ptv_Sync_Step::Gds           => self::step_gds( $state, $client ),
 					Ptv_Sync_Step::Organizations => self::step_organizations( $state, $client ),
+					Ptv_Sync_Step::Codes         => self::step_codes( $state, $client ),
 					Ptv_Sync_Step::Archived      => self::step_archived( $state, $client ),
 					Ptv_Sync_Step::Translate     => self::step_translate( $state, $translator ),
 					Ptv_Sync_Step::Cleanup       => self::step_cleanup( $state ),
@@ -1192,6 +1197,53 @@ final class Ptv_Sync {
 			}
 		}
 		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * Code lists for the renderer: names of languages, municipalities, regions,
+	 * wellbeing services counties and post offices. Full runs refresh every
+	 * list, incremental runs fetch only the lists that have no names yet, so
+	 * the first run of a site is enough. One request per call; the names of
+	 * the list being read wait in the state until its last page. A failed
+	 * fetch keeps the old list and never aborts the run: like organisation
+	 * names, these are decoration, and the renderer leaves out what it cannot
+	 * name.
+	 */
+	private static function step_codes( array &$state, Ptv_Api_Client $client ): bool {
+		if ( ! is_array( $state['code_lists'] ?? null ) ) {
+			$state['code_lists'] = self::mode( $state ) === Ptv_Sync_Mode::Full ? array_keys( Ptv_Codes::LISTS ) : Ptv_Codes::missing_lists();
+			$state['code_names'] = array();
+			$state['page']       = 1;
+			if ( ! $state['code_lists'] ) {
+				return true;
+			}
+		}
+		$list = $state['code_lists'][0] ?? null;
+		if ( $list === null ) {
+			self::log( $state, sprintf( 'Codes: %d names stored.', $state['counts']['codes'] ?? 0 ) );
+			$state['page'] = 1;
+			return true;
+		}
+
+		$result = Ptv_Codes::fetch_page( $client, (string) $list, (int) $state['page'] );
+		if ( is_wp_error( $result ) ) {
+			self::log( $state, sprintf( 'Code list %s not fetched (%s), old names kept.', $list, $result->get_error_message() ) );
+		} else {
+			$state['code_names'] += Ptv_Codes::names_of( (array) ( $result['items'] ?? array() ) );
+			if ( ! self::last_page( $result, $state ) ) {
+				++$state['page'];
+				return false;
+			}
+			$stored = Ptv_Codes::store_names( (string) $list, $state['code_names'] );
+			if ( $stored === 0 ) {
+				self::log( $state, sprintf( 'Code list %s came back empty, old names kept.', $list ) );
+			}
+			$state['counts']['codes'] = (int) ( $state['counts']['codes'] ?? 0 ) + $stored;
+		}
+		array_shift( $state['code_lists'] );
+		$state['code_names'] = array();
+		$state['page']       = 1;
+		return false;
 	}
 
 	/**
