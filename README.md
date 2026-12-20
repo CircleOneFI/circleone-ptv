@@ -12,6 +12,7 @@ Lisäosan on tehnyt CircleOne. Se ei ole Digi- ja väestötietoviraston (DVV) ei
 - [Vaatimukset](#vaatimukset)
 - [Käyttöönotto](#käyttöönotto)
 - [Lohkon käyttö](#lohkon-käyttö)
+- [Ulkoasu](#ulkoasu)
 - [Synkronointi](#synkronointi)
 - [Kielet ja konekäännös](#kielet-ja-konekäännös)
 - [Ylläpito ja valvonta](#ylläpito-ja-valvonta)
@@ -151,6 +152,112 @@ Lohko tallentaa sivulle vain palvelun tunnuksen ja valinnat:
 ```html
 <!-- wp:ptv/service {"serviceId":"4d863dd1-74ab-4133-ab79-18922535c533","showLegislation":true} /-->
 ```
+
+## Ulkoasu
+
+Teema antaa lohkolle sivuston ilmeen CSS-muuttujilla. Muuttujat asetetaan yhdessä paikassa, esimerkiksi `body`-elementille, eikä lohkon omia sääntöjä tarvitse kirjoittaa yli:
+
+```css
+body {
+	--ptv-card-bg: #fff;
+	--ptv-card-border-width: 0;
+	--ptv-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+	--ptv-button-radius: 999px;
+	--ptv-heading-size: 1.5rem;
+}
+```
+
+Lohko lukee muuttujat mutta ei määrittele niitä omille elementeilleen, joten arvo periytyy mistä tahansa lohkon yläpuolelta. Ilman teeman arvoja lohko näyttää samalta kuin versiossa 0.3.0. Editorin esikatselu käyttää samaa tyylitiedostoa, joten muuttujat vaikuttavat siinäkin, kun teema lataa ne editoriin (`add_editor_style()`).
+
+Muuttujia on kahta lajia. Useimmilla on lisäosan oma oletusarvo. Osalla oletus on teeman tai selaimen oma tyyli, ja taulukoissa lukee silloin ”teeman oma”: esimerkiksi otsikoiden koko ja linkkien väri tulevat teemasta, kunnes muuttuja asetetaan. Nämä muuttujat vaativat selaimen, joka tukee CSS:n tyylikyselyjä (`@container style()`): Chrome ja Edge 111 tai uudempi, Safari 18 tai uudempi ja Firefoxin tuore versio (testattu versiolla 162). Vanhempi selain näyttää teeman oman tyylin.
+
+### Kanavakortti
+
+Tavallinen kanavakortti ja haitarina näytettävä kortti lukevat samat muuttujat. Oletukset eroavat niissä kohdissa, joissa kortit ovat ennenkin eronneet.
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-card-bg` | läpinäkyvä | Tavallisen kortin tausta. Haitarissa taustan antaa kortin tila. |
+| `--ptv-card-border-color` | `rgba(0, 0, 0, 0.12)` | Tavallisen kortin reunuksen väri |
+| `--ptv-card-border-width` | `1px` | Reunuksen leveys. Arvo `0` poistaa reunuksen. |
+| `--ptv-card-radius` | `6px`, haitarissa `12px` | Kulmien pyöristys |
+| `--ptv-card-shadow` | ei varjoa | Kortin varjo (`box-shadow`) |
+| `--ptv-card-padding` | `1em 1.25em`, haitarissa `1.1em 1.5em` | Kortin sisäreunus |
+| `--ptv-card-gap` | `1em` | Korttien väli |
+
+### Haitari
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-card-closed` | `#eaf6fd` | Suljetun kortin tausta |
+| `--ptv-card-hover` | `#d3edfd` | Suljetun kortin tausta, kun osoitin tai kohdistus on kortissa |
+| `--ptv-card-open` | `--ptv-card-bg`, muuten `#fff` | Avoimen kortin tausta |
+| `--ptv-card-border` | `--ptv-card-border-color`, muuten `#cfdcec` | Avoimen kortin reunuksen väri. Suljetun kortin reunus on läpinäkyvä. |
+| `--ptv-accent` | `#2b6cb0` | Plus- ja miinuskuvakkeen väri |
+| `--ptv-accordion-icon-size` | `1em` | Kuvakkeen koko |
+
+### Painike
+
+Painike on verkkoasioinnin ja verkkosivun kanavakortin linkki (”Siirry verkkoasiointiin”).
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-button-bg` | läpinäkyvä | Tausta |
+| `--ptv-button-color` | teeman oma (linkin väri) | Tekstin väri |
+| `--ptv-button-border-color` | tekstin väri | Reunuksen väri |
+| `--ptv-button-border-width` | `2px` | Reunuksen leveys |
+| `--ptv-button-radius` | `4px` | Kulmien pyöristys |
+| `--ptv-button-padding` | `0.5em 1.25em` | Sisäreunus |
+| `--ptv-button-min-height` | ei vähimmäiskorkeutta | Vähimmäiskorkeus reunuksineen. Teksti pysyy pystysuunnassa keskellä. |
+| `--ptv-button-weight` | `600` | Tekstin paino |
+| `--ptv-button-bg-hover` | sama kuin lepotilassa | Tausta, kun osoitin on painikkeen päällä |
+| `--ptv-button-color-hover` | sama kuin lepotilassa | Tekstin väri, kun osoitin on painikkeen päällä |
+| `--ptv-button-border-color-hover` | sama kuin lepotilassa | Reunuksen väri, kun osoitin on painikkeen päällä |
+
+### Otsikot
+
+Lohkossa on neljä otsikkotasoa, jotka saavat tyylinsä teeman otsikoista: jos palvelun nimi on H2, osio on H3, kanavatyyppi H4 ja kanavan nimi H5. Jos teeman otsikkokoot eivät pienene tasaisesti, lohkon tasot voi asettaa järjestykseen näillä muuttujilla. Sivuston muut otsikot eivät muutu.
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-title-size` | teeman oma | Palvelun nimen koko |
+| `--ptv-heading-size` | teeman oma | Osion otsikon koko (esimerkiksi Toimi näin, Asiointikanavat) |
+| `--ptv-type-size` | teeman oma | Kanavatyypin otsikon koko (esimerkiksi Verkkoasiointi, Palvelupaikka) |
+| `--ptv-channel-name-size` | teeman oma | Kanavan nimen koko kortissa |
+| `--ptv-heading-weight` | teeman oma | Kaikkien neljän tason paino |
+| `--ptv-heading-color` | teeman oma | Kaikkien neljän tason väri |
+
+### Teksti
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-summary-size` | `1.1em` | Tiivistelmän koko |
+| `--ptv-summary-weight` | `500` | Tiivistelmän paino |
+| `--ptv-label-weight` | `600` | Nimiöiden (esimerkiksi Puhelin, Palveluajat) ja palveluaikojen väliotsikoiden paino |
+| `--ptv-muted-color` | himmennys 75 %:n peittävyydellä | Himmeän tekstin väri, esimerkiksi puhelinnumeron lisätieto. Kun väri on asetettu, himmennys poistuu. |
+| `--ptv-muted-size` | `0.9em` | Himmeän tekstin koko |
+| `--ptv-text-max-width` | teeman oma | Tiivistelmän ja tekstiosioiden sisällön enimmäisleveys |
+
+### Linkit ja kohdistus
+
+Kohdistuskehä koskee lohkon linkkejä, painiketta ja haitarin otsikkoa.
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-link-color` | teeman oma | Linkkien väri. Ei koske painiketta. |
+| `--ptv-link-color-hover` | teeman oma | Linkkien väri, kun osoitin on linkin päällä. Aseta tämä aina, kun asetat linkkien värin. |
+| `--ptv-focus-color` | teeman tai selaimen oma | Kohdistuskehän väri. Kun väri tai leveys on asetettu, kehä piirretään yhtenäisenä viivana. |
+| `--ptv-focus-width` | teeman tai selaimen oma. Jos vain väri on asetettu, `2px`. | Kohdistuskehän leveys. Jos vain leveys on asetettu, väri on tekstin väri. |
+| `--ptv-focus-offset` | teeman tai selaimen oma | Kehän etäisyys elementistä |
+
+### Muut
+
+| Muuttuja | Oletus | Vaikutus |
+|---|---|---|
+| `--ptv-section-gap` | `1.5em` | Osioiden väli |
+| `--ptv-hours-exceptional-color` | `#b00020` | Poikkeavan palveluajan otsikon väri |
+| `--ptv-updated-size` | `0.85em` | Päivityspäivän koko |
+| `--ptv-updated-color` | sama kuin himmeä teksti | Päivityspäivän väri |
 
 ## Synkronointi
 

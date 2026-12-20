@@ -1,12 +1,30 @@
-/* Front-end styles for the PTV service block. Kept minimal so themes can override. */
+/*
+ * Front-end styles for the PTV service block.
+ *
+ * A theme gives the block its look by setting --ptv-* custom properties on
+ * any ancestor of the block, for example body. Every property is read with
+ * var() and never defined on the block's own elements, so a value from above
+ * always arrives and no selector of this file has to be outweighed. README.md
+ * lists the properties and their defaults.
+ *
+ * Two ways of reading, by what the default is:
+ *  - A value of this file (card border, button padding, ...): var(--x, default).
+ *  - The theme's or the browser's own style (heading sizes, link colours,
+ *    focus ring, ...): there is no default to write, and var() without one
+ *    would not fall back to the theme's rule. Those declarations sit in a
+ *    style query at the end of the file and exist only when the property is
+ *    set. A browser without style queries shows the theme's style.
+ */
+$accent: var(--ptv-accent, #2b6cb0);
+
 .wp-block-ptv-service {
 	.ptv-service__summary {
-		font-size: 1.1em;
-		font-weight: 500;
+		font-size: var(--ptv-summary-size, 1.1em);
+		font-weight: var(--ptv-summary-weight, 500);
 	}
 
 	.ptv-service__section {
-		margin-block: 1.5em;
+		margin-block: var(--ptv-section-gap, 1.5em);
 	}
 
 	.ptv-service__heading,
@@ -16,7 +34,7 @@
 	}
 
 	.ptv-label {
-		font-weight: 600;
+		font-weight: var(--ptv-label-weight, 600);
 	}
 
 	.ptv-label::after {
@@ -25,18 +43,22 @@
 
 	.ptv-muted {
 		opacity: 0.75;
-		font-size: 0.9em;
+		font-size: var(--ptv-muted-size, 0.9em);
 	}
 
 	.ptv-channels__group {
 		margin-block: 1em;
 	}
 
+	// Channel card. The plain card and the accordion card below are the same
+	// thing with different defaults, so they read the same properties.
 	.ptv-channel {
-		border: 1px solid rgba(0, 0, 0, 0.12);
-		border-radius: 6px;
-		padding: 1em 1.25em;
-		margin-block: 1em;
+		border: var(--ptv-card-border-width, 1px) solid var(--ptv-card-border-color, rgba(0, 0, 0, 0.12));
+		border-radius: var(--ptv-card-radius, 6px);
+		padding: var(--ptv-card-padding, 1em 1.25em);
+		margin-block: var(--ptv-card-gap, 1em);
+		background: var(--ptv-card-bg, transparent);
+		box-shadow: var(--ptv-card-shadow, none);
 
 		> .ptv-channel__name {
 			margin-top: 0;
@@ -70,28 +92,23 @@
 	}
 
 	details.ptv-channel--collapsible {
-		// Accent colour of the plus/minus icon and card border; themes can override these.
-		--ptv-accent: #2b6cb0;
-		--ptv-card-border: #cfdcec;
-		--ptv-card-radius: 12px;
-		--ptv-card-closed: #eaf6fd;  // closed card background
-		--ptv-card-hover: #d3edfd;    // closed card on hover or keyboard focus
-		--ptv-card-open: #fff;       // open card background
-
-		border: 1px solid transparent;
-		border-radius: var(--ptv-card-radius);
-		padding: 1.1em 1.5em;
-		background: var(--ptv-card-closed);
+		// The state gives the background. A closed card keeps a transparent
+		// border, so opening it does not move the content.
+		border-color: transparent;
+		border-radius: var(--ptv-card-radius, 12px);
+		padding: var(--ptv-card-padding, 1.1em 1.5em);
+		background: var(--ptv-card-closed, #eaf6fd);
 		transition: background-color 0.15s ease, border-color 0.15s ease;
 
 		&:hover,
 		&:focus-within {
-			background: var(--ptv-card-hover);
+			background: var(--ptv-card-hover, #d3edfd);
 		}
 
+		// An open card is a plain card: without values of its own it takes the plain card's.
 		&[open] {
-			background: var(--ptv-card-open);
-			border-color: var(--ptv-card-border);
+			background: var(--ptv-card-open, var(--ptv-card-bg, #fff));
+			border-color: var(--ptv-card-border, var(--ptv-card-border-color, #cfdcec));
 		}
 
 
@@ -115,11 +132,11 @@
 			&::after {
 				content: "";
 				flex: 0 0 auto;
-				width: 1em;
-				height: 1em;
+				width: var(--ptv-accordion-icon-size, 1em);
+				height: var(--ptv-accordion-icon-size, 1em);
 				background:
-					linear-gradient(var(--ptv-accent), var(--ptv-accent)) center / 100% 2px no-repeat,
-					linear-gradient(var(--ptv-accent), var(--ptv-accent)) center / 2px 100% no-repeat;
+					linear-gradient(#{$accent}, #{$accent}) center / 100% 2px no-repeat,
+					linear-gradient(#{$accent}, #{$accent}) center / 2px 100% no-repeat;
 				transition: transform 0.15s ease;
 			}
 		}
@@ -129,18 +146,29 @@
 
 			// Minus: hide the vertical bar.
 			&::after {
-				background: linear-gradient(var(--ptv-accent), var(--ptv-accent)) center / 100% 2px no-repeat;
+				background: linear-gradient(#{$accent}, #{$accent}) center / 100% 2px no-repeat;
 			}
 		}
 	}
 
+	// inline-flex keeps the text in the middle when a minimum height is set.
 	.ptv-channel__action .ptv-button {
-		display: inline-block;
-		padding: 0.5em 1.25em;
-		border: 2px solid currentColor;
-		border-radius: 4px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+		min-height: var(--ptv-button-min-height, auto);
+		padding: var(--ptv-button-padding, 0.5em 1.25em);
+		border: var(--ptv-button-border-width, 2px) solid var(--ptv-button-border-color, currentColor);
+		border-radius: var(--ptv-button-radius, 4px);
+		background: var(--ptv-button-bg, transparent);
 		text-decoration: none;
-		font-weight: 600;
+		font-weight: var(--ptv-button-weight, 600);
+
+		&:hover {
+			background: var(--ptv-button-bg-hover, var(--ptv-button-bg, transparent));
+			border-color: var(--ptv-button-border-color-hover, var(--ptv-button-border-color, currentColor));
+		}
 	}
 
 	.ptv-channel .ptv-meta--service-languages {
@@ -161,11 +189,11 @@
 		}
 
 		.ptv-hours__heading {
-			font-weight: 600;
+			font-weight: var(--ptv-label-weight, 600);
 		}
 
 		.ptv-hours__row--exceptional .ptv-hours__heading {
-			color: #b00020;
+			color: var(--ptv-hours-exceptional-color, #b00020);
 		}
 	}
 
@@ -205,6 +233,111 @@
 
 	.ptv-service__updated {
 		margin-top: 1.5em;
-		font-size: 0.85em;
+		font-size: var(--ptv-updated-size, 0.85em);
+	}
+}
+
+// Properties whose default is the theme's or the browser's own style. Each
+// declaration exists only when its property is set somewhere above the block.
+.wp-block-ptv-service {
+	@container style(--ptv-title-size) {
+		.ptv-service__title {
+			font-size: var(--ptv-title-size);
+		}
+	}
+
+	@container style(--ptv-heading-size) {
+		.ptv-service__heading {
+			font-size: var(--ptv-heading-size);
+		}
+	}
+
+	@container style(--ptv-type-size) {
+		.ptv-channels__type {
+			font-size: var(--ptv-type-size);
+		}
+	}
+
+	@container style(--ptv-channel-name-size) {
+		.ptv-channel__name {
+			font-size: var(--ptv-channel-name-size);
+		}
+	}
+
+	@container style(--ptv-heading-weight) {
+		.ptv-service__title,
+		.ptv-service__heading,
+		.ptv-channels__type,
+		.ptv-channel__name {
+			font-weight: var(--ptv-heading-weight);
+		}
+	}
+
+	@container style(--ptv-heading-color) {
+		.ptv-service__title,
+		.ptv-service__heading,
+		.ptv-channels__type,
+		.ptv-channel__name {
+			color: var(--ptv-heading-color);
+		}
+	}
+
+	@container style(--ptv-text-max-width) {
+		.ptv-service__summary,
+		.ptv-service__section:not(.ptv-channels) > * {
+			max-width: var(--ptv-text-max-width);
+		}
+	}
+
+	// A muted text is dimmed with opacity until a colour is given for it.
+	@container style(--ptv-muted-color) {
+		.ptv-muted {
+			opacity: 1;
+			color: var(--ptv-muted-color);
+		}
+	}
+
+	@container style(--ptv-updated-color) {
+		.ptv-service__updated {
+			opacity: 1;
+			color: var(--ptv-updated-color);
+		}
+	}
+
+	@container style(--ptv-link-color) {
+		a:not(.ptv-button) {
+			color: var(--ptv-link-color);
+		}
+	}
+
+	@container style(--ptv-link-color-hover) {
+		a:not(.ptv-button):hover {
+			color: var(--ptv-link-color-hover);
+		}
+	}
+
+	@container style(--ptv-button-color) {
+		.ptv-channel__action .ptv-button {
+			color: var(--ptv-button-color);
+		}
+	}
+
+	@container style(--ptv-button-color-hover) {
+		.ptv-channel__action .ptv-button:hover {
+			color: var(--ptv-button-color-hover);
+		}
+	}
+
+	// Keyboard focus on links, the button and the accordion title.
+	@container style(--ptv-focus-color) or style(--ptv-focus-width) {
+		:is(a, summary):focus-visible {
+			outline: var(--ptv-focus-width, 2px) solid var(--ptv-focus-color, currentColor);
+		}
+	}
+
+	@container style(--ptv-focus-offset) {
+		:is(a, summary):focus-visible {
+			outline-offset: var(--ptv-focus-offset);
+		}
 	}
 }

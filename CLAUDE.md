@@ -19,6 +19,10 @@ WordPress plugin that syncs Suomi.fi Palvelutietovaranto (PTV, API v12) services
 
 `Ptv_Phone::format()` groups Finnish landline and mobile numbers ("02 83 281", "044 517 1014"): national form on Finnish and Swedish pages, international ("+358 2 83 281") elsewhere. It returns an empty string for everything else (foreign numbers, 0800/0600 service numbers, 010/020/029 company numbers, unusual lengths), and the channel card then shows the number as PTV has it: a wrongly grouped number is worse than an ungrouped one. The `tel:` link never changes with the display form. Test it through the channel-card seam.
 
+## Block styles
+
+`src/service/style.scss` reads every `--ptv-*` custom property with `var()` and never defines one on the block's own elements, so a theme can set them on any ancestor, for example `body`. Two ways of reading: a property whose default is a value of the stylesheet uses `var(--x, default)`; a property whose default is the theme's or the browser's own style (heading sizes, link colours, focus ring, text width, button and muted text colour) has its declaration inside `@container style(--x)`, because `var()` without a fallback would not fall back to the theme's rule (and `revert-layer` in a layered `!important` declaration reverts past the theme to the browser's style, tried 2026-12-20). A new property goes into the README table with its default. Without theme values the block must look as it did before the property existed.
+
 ## API quirks found in production (2026-10-31)
 
 - List filters (`serviceContentIds`, `organizationContentIds`, ...) must be sent as repeated query parameters, not comma separated as the docs say. More than 20 ids in one request returns 400 "Schema validation failed". `Ptv_Api_Client` handles both.
