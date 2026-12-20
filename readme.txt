@@ -4,13 +4,16 @@ Tags: ptv, palvelutietovaranto, suomi.fi, blocks
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.4.0
+Stable tag: 0.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Tuo Suomi.fi-palvelutietovarannon (PTV) palvelut sivustolle ja näyttää palvelun tiedot lohkona asiointikanavineen.
 
 == Changelog ==
+
+= 0.4.1 =
+* The channel card button keeps a gap between its text and an icon a theme adds inside it. In 0.4.0 they touched. The gap is 0.25em and a theme can set it with --ptv-button-gap.
 
 = 0.4.0 =
 * The sync fetches the code lists (languages, municipalities, regions, wellbeing services counties, postal codes). A full run refreshes them and an incremental run fetches the ones that are missing, so "wp ptv codes" is no longer needed after installing. A full run makes about 60 more requests.
