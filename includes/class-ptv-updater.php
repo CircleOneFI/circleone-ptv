@@ -61,6 +61,7 @@ final class Ptv_Updater {
 			'version' => $release['version'],
 			'url'     => $release['url'],
 			'package' => $release['package'],
+			...$this->compatibility( $plugin_data ),
 		);
 	}
 
@@ -91,15 +92,54 @@ final class Ptv_Updater {
 			'version'       => $release['version'],
 			'author'        => $plugin['Author'],
 			'homepage'      => $release['url'],
-			'requires'      => $plugin['RequiresWP'],
-			'requires_php'  => $plugin['RequiresPHP'],
 			'last_updated'  => $release['published'],
 			'download_link' => $release['package'],
 			'sections'      => array(
 				'description' => wpautop( esc_html( $plugin['Description'] ) ),
 				'changelog'   => wpautop( esc_html( $notes ) ),
 			),
+			...$this->compatibility( $plugin ),
 		);
+	}
+
+	/**
+	 * Which WordPress and PHP the plugin needs and which WordPress it is tested
+	 * with, for the Updates page and the "View details" window. A value that
+	 * is not known is left out.
+	 *
+	 * These are the installed version's values: a GitHub release does not carry
+	 * them, and the zip is not opened before it is installed.
+	 *
+	 * @param array $plugin Headers of the installed plugin.
+	 */
+	private function compatibility( array $plugin ): array {
+		return array_filter(
+			array(
+				'requires'     => (string) ( $plugin['RequiresWP'] ?? '' ),
+				'requires_php' => (string) ( $plugin['RequiresPHP'] ?? '' ),
+				'tested'       => $this->tested_up_to(),
+			),
+			'strlen'
+		);
+	}
+
+	/**
+	 * The "Tested up to" line of the readme.txt that ships in the zip.
+	 *
+	 * The line names a release series ("7.2"), and WordPress compares it with
+	 * the running version as it is, so on 7.2.1 the plugin would count as
+	 * untested. As on wordpress.org, a patch release of the tested series is
+	 * answered with the running version.
+	 */
+	private function tested_up_to(): string {
+		$readme = dirname( $this->plugin_file ) . '/readme.txt';
+		if ( ! is_readable( $readme ) ) {
+			return '';
+		}
+		$tested  = get_file_data( $readme, array( 'tested' => 'Tested up to' ) )['tested'];
+		$running = (string) preg_replace( '/-.*$/', '', get_bloginfo( 'version' ) );
+
+		return '' !== $tested && str_starts_with( $running, $tested . '.' ) ? $running : $tested;
 	}
 
 	public function forget(): void {

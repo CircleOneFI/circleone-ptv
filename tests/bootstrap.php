@@ -153,7 +153,7 @@ function wp_generate_password( $len = 12, $special = true ) {
 	return substr( md5( (string) mt_rand() ), 0, $len );
 }
 function get_bloginfo( $show = '' ) {
-	return 'Testisivusto';
+	return 'version' === $show ? $GLOBALS['ptv_test_wp_version'] : 'Testisivusto';
 }
 function wp_specialchars_decode( $text, $quote = 0 ) {
 	return html_entity_decode( (string) $text, ENT_QUOTES );
@@ -405,6 +405,16 @@ function wp_remote_retrieve_body( $response ) {
 }
 function plugin_basename( $file ) {
 	return basename( dirname( $file ) ) . '/' . basename( $file );
+}
+$GLOBALS['ptv_test_wp_version'] = '7.2'; // the WordPress the site runs
+function get_file_data( $file, $headers ) {
+	$top  = (string) file_get_contents( $file, false, null, 0, 8192 );
+	$data = array();
+	foreach ( $headers as $key => $header ) {
+		$found        = preg_match( '/^[ \t\/*#@]*' . preg_quote( $header, '/' ) . ':(.*)$/mi', $top, $match );
+		$data[ $key ] = $found ? trim( $match[1] ) : '';
+	}
+	return $data;
 }
 function get_plugin_data( $file, $markup = true, $translate = true ) {
 	return array(

@@ -53,6 +53,94 @@ test(
 	}
 );
 
+const PTV_TEST_INSTALLED_HEADERS = array(
+	'RequiresWP'  => '7.2',
+	'RequiresPHP' => '8.4',
+);
+
+/**
+ * A fresh updater for the plugin as it is installed on a site: the main file's
+ * path, with the readme.txt of the zip beside it.
+ */
+function updater_of_installed_plugin( string $readme, array ...$responses ): Ptv_Updater {
+	$folder = sys_get_temp_dir() . '/ptv-test-' . getmypid() . '/circleone-ptv';
+	if ( ! is_dir( $folder ) ) {
+		mkdir( $folder, 0700, true );
+		register_shutdown_function(
+			static function () use ( $folder ): void {
+				unlink( $folder . '/readme.txt' );
+				rmdir( $folder );
+				rmdir( dirname( $folder ) );
+			}
+		);
+	}
+	file_put_contents( $folder . '/readme.txt', $readme );
+
+	$GLOBALS['ptv_test_http']          = $responses;
+	$GLOBALS['ptv_test_http_requests'] = array();
+	$GLOBALS['ptv_test_wp_version']    = '7.2';
+	$updater                           = new Ptv_Updater( $folder . '/circleone-ptv.php', PTV_TEST_REPO );
+	$updater->forget();
+	return $updater;
+}
+
+test(
+	'updater: the offer says which WordPress and PHP the plugin needs and which WordPress it is tested with',
+	function () {
+		$updater = updater_of_installed_plugin( "=== Plugin ===\nRequires at least: 7.2\nTested up to: 7.2\nStable tag: 0.2.0\n", release_response() );
+
+		$update = $updater->check( false, PTV_TEST_INSTALLED_HEADERS, PTV_TEST_PLUGIN_BASE );
+
+		assert_same( '7.2', $update['requires'] );
+		assert_same( '8.4', $update['requires_php'] );
+		assert_same( '7.2', $update['tested'] );
+	}
+);
+
+test(
+	'updater: "Tested up to 7.2" covers the patch releases of 7.2 and nothing newer',
+	function () {
+		$tested = static function ( string $running ): string {
+			$updater                        = updater_of_installed_plugin( "=== Plugin ===\nTested up to: 7.2\n", release_response() );
+			$GLOBALS['ptv_test_wp_version'] = $running;
+			$update                         = $updater->check( false, PTV_TEST_INSTALLED_HEADERS, PTV_TEST_PLUGIN_BASE );
+			$GLOBALS['ptv_test_wp_version'] = '7.2';
+			return $update['tested'];
+		};
+
+		// WordPress compares the two numbers as they are, so 7.2 alone would count as untested on 7.2.1.
+		assert_same( '7.2.1', $tested( '7.2.1' ) );
+		assert_same( '7.2.1', $tested( '7.2.1-RC1' ) );
+		assert_same( '7.2', $tested( '7.2' ) );
+		assert_same( '7.2', $tested( '7.3' ) );
+		assert_same( '7.2', $tested( '7.20' ) );
+	}
+);
+
+test(
+	'updater: an installed plugin without a readme.txt or version headers gets an offer without them',
+	function () {
+		$updater = updater_setup( release_response() );
+
+		$update = $updater->check( false, array(), PTV_TEST_PLUGIN_BASE );
+
+		assert_same( array( 'slug', 'version', 'url', 'package' ), array_keys( $update ) );
+	}
+);
+
+test(
+	'updater: the "View details" window says which WordPress the plugin is tested with',
+	function () {
+		$updater = updater_of_installed_plugin( "=== Plugin ===\nTested up to: 7.2\n", release_response() );
+
+		$info = $updater->details( false, 'plugin_information', (object) array( 'slug' => 'circleone-ptv' ) );
+
+		assert_same( '7.2', $info->tested );
+		assert_same( '7.2', $info->requires );
+		assert_same( '8.4', $info->requires_php );
+	}
+);
+
 test(
 	'updater: leaves other plugins hosted on GitHub alone',
 	function () {
