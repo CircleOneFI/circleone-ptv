@@ -6,13 +6,18 @@ const PTV_TEST_PLUGIN_BASE = 'circleone-ptv/circleone-ptv.php';
 const PTV_TEST_REPO        = 'CircleOneFI/circleone-ptv';
 const PTV_TEST_PACKAGE     = 'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.2.0/circleone-ptv.zip';
 
+/** A file of tests/fixtures/signature: bytes signed with ssh-keygen -Y sign and a throwaway key. */
+function signature_fixture( string $name ): string {
+	return (string) file_get_contents( __DIR__ . '/fixtures/signature/' . $name );
+}
+
 /**
  * A fresh updater: nothing cached, nothing requested, the given GitHub answers queued.
  */
 function updater_setup( array ...$responses ): Ptv_Updater {
 	$GLOBALS['ptv_test_http']          = $responses;
 	$GLOBALS['ptv_test_http_requests'] = array();
-	$updater                           = new Ptv_Updater( PTV_TEST_PLUGIN_FILE, PTV_TEST_REPO );
+	$updater                           = new Ptv_Updater( PTV_TEST_PLUGIN_FILE, PTV_TEST_REPO, array( signature_fixture( 'release.pub' ) ) );
 	$updater->forget();
 	return $updater;
 }
@@ -21,14 +26,19 @@ function updater_setup( array ...$responses ): Ptv_Updater {
  * A response like the one GitHub gives for releases/latest.
  */
 function release_response( array $release = array(), int $code = 200 ): array {
+	$tag      = (string) ( $release['tag_name'] ?? 'v0.2.0' );
 	$release += array(
-		'tag_name'     => 'v0.2.0',
+		'tag_name'     => $tag,
 		'body'         => 'Korjattu <synkronointi>.',
 		'published_at' => '2026-12-18T10:00:00Z',
 		'assets'       => array(
 			array(
 				'name'                 => 'circleone-ptv.zip',
-				'browser_download_url' => PTV_TEST_PACKAGE,
+				'browser_download_url' => 'https://github.com/' . PTV_TEST_REPO . '/releases/download/' . $tag . '/circleone-ptv.zip',
+			),
+			array(
+				'name'                 => 'circleone-ptv.zip.sig',
+				'browser_download_url' => 'https://github.com/' . PTV_TEST_REPO . '/releases/download/' . $tag . '/circleone-ptv.zip.sig',
 			),
 		),
 	);
@@ -79,7 +89,7 @@ function updater_of_installed_plugin( string $readme, array ...$responses ): Ptv
 	$GLOBALS['ptv_test_http']          = $responses;
 	$GLOBALS['ptv_test_http_requests'] = array();
 	$GLOBALS['ptv_test_wp_version']    = '7.2';
-	$updater                           = new Ptv_Updater( $folder . '/circleone-ptv.php', PTV_TEST_REPO );
+	$updater                           = new Ptv_Updater( $folder . '/circleone-ptv.php', PTV_TEST_REPO, array( signature_fixture( 'release.pub' ) ) );
 	$updater->forget();
 	return $updater;
 }
@@ -277,5 +287,177 @@ test(
 		assert_same( false, $updater->details( false, 'plugin_information', (object) array( 'slug' => 'akismet' ) ) );
 		assert_same( false, $updater->details( false, 'query_plugins', (object) array( 'slug' => 'circleone-ptv' ) ) );
 		assert_same( array(), $GLOBALS['ptv_test_http_requests'] );
+	}
+);
+
+test(
+	'updater: a release without the maintainer\'s signature, or with one from another release, is not offered',
+	function () {
+		$zip = array(
+			'name'                 => 'circleone-ptv.zip',
+			'browser_download_url' => PTV_TEST_PACKAGE,
+		);
+		foreach ( array(
+			array( $zip ),
+			array(
+				$zip,
+				array(
+					'name'                 => 'circleone-ptv.zip.sig',
+					'browser_download_url' => 'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.1.0/circleone-ptv.zip.sig',
+				),
+			),
+			array(
+				$zip,
+				array(
+					'name'                 => 'circleone-ptv.zip.sig',
+					'browser_download_url' => 'https://github.com/CircleOneFI/circleone-datahub/releases/download/v0.2.0/circleone-ptv.zip.sig',
+				),
+			),
+		) as $assets ) {
+			$updater = updater_setup( release_response( array( 'assets' => $assets ) ) );
+			assert_same( false, $updater->check( false, array(), PTV_TEST_PLUGIN_BASE ) );
+		}
+	}
+);
+
+test(
+	'updater: a zip attached to another release or repository is not offered',
+	function () {
+		foreach ( array(
+			'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.1.0/circleone-ptv.zip',
+			'https://github.com/CircleOneFI/circleone-datahub/releases/download/v0.2.0/circleone-ptv.zip',
+		) as $url ) {
+			$updater = updater_setup(
+				release_response(
+					array(
+						'assets' => array(
+							array(
+								'name'                 => 'circleone-ptv.zip',
+								'browser_download_url' => $url,
+							),
+							array(
+								'name'                 => 'circleone-ptv.zip.sig',
+								'browser_download_url' => PTV_TEST_PACKAGE . '.sig',
+							),
+						),
+					)
+				)
+			);
+			assert_same( false, $updater->check( false, array(), PTV_TEST_PLUGIN_BASE ), $url );
+		}
+	}
+);
+
+test(
+	'allekirjoitus: a signature ssh-keygen made with the release key over these bytes for this release is valid',
+	function () {
+		$file = __DIR__ . '/fixtures/signature/package.bin';
+		$keys = array( signature_fixture( 'release.pub' ) );
+		assert_same( true, Ptv_Updater::verify_signature( $file, signature_fixture( 'release.sig' ), $keys, 'v0.2.0' ) );
+		assert_same( false, Ptv_Updater::verify_signature( $file, signature_fixture( 'release.sig' ), $keys, 'v0.3.0' ), 'the zip of v0.2.0 attached to another release' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, signature_fixture( 'other-release.sig' ), $keys, 'v0.2.0' ), 'signed for another release' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, signature_fixture( 'other-plugin.sig' ), $keys, 'v0.2.0' ), 'signed for another plugin with the same key' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, signature_fixture( 'other-key.sig' ), $keys, 'v0.2.0' ), 'another key' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, signature_fixture( 'wrong-namespace.sig' ), $keys, 'v0.2.0' ), 'signed for another purpose' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, '', $keys, 'v0.2.0' ), 'no signature' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----", $keys, 'v0.2.0' ), 'a broken signature' );
+		assert_same( false, Ptv_Updater::verify_signature( $file, signature_fixture( 'release.sig' ), array(), 'v0.2.0' ), 'no trusted key' );
+		$blob = base64_decode( (string) preg_replace( '/-----[A-Z ]+-----|\s+/', '', signature_fixture( 'release.sig' ) ), true );
+		assert_same( false, Ptv_Updater::verify_signature( $file, base64_encode( $blob . "\0\0\0\0" ), $keys, 'v0.2.0' ), 'a valid signature with bytes after it' );
+		assert_same( true, Ptv_Updater::verify_signature( $file, base64_encode( $blob ), $keys, 'v0.2.0' ), 'the same signature without armor' );
+		$changed = tempnam( sys_get_temp_dir(), 'ptv' );
+		file_put_contents( $changed, file_get_contents( $file ) . 'x' );
+		assert_same( false, Ptv_Updater::verify_signature( $changed, signature_fixture( 'release.sig' ), $keys, 'v0.2.0' ), 'changed bytes' );
+		unlink( $changed );
+	}
+);
+
+test(
+	'allekirjoitus: the plugin trusts at least one Ed25519 release key',
+	function () {
+		assert_same( true, count( Ptv_Updater::RELEASE_KEYS ) > 0 );
+		foreach ( Ptv_Updater::RELEASE_KEYS as $key ) {
+			$blob = base64_decode( explode( ' ', $key )[1] ?? '', true );
+			assert_same( true, str_starts_with( $key, 'ssh-ed25519 ' ) && is_string( $blob ) && strlen( $blob ) === 51 && str_starts_with( $blob, "\0\0\0\x0bssh-ed25519\0\0\0\x20" ), $key );
+		}
+	}
+);
+
+/** WordPress downloads the package of an update through upgrader_pre_download first. */
+function update_download( Ptv_Updater $updater, string $package, ?string $signature = null, array $hook_extra = array() ): mixed {
+	$GLOBALS['ptv_test_downloads'] = array( $package => signature_fixture( 'package.bin' ) );
+	$GLOBALS['ptv_test_http']      = null === $signature ? array(
+		array(
+			'response' => array( 'code' => 404 ),
+			'body'     => 'Not Found',
+		),
+	) : array(
+		array(
+			'response' => array( 'code' => 200 ),
+			'body'     => $signature,
+		),
+	);
+	return $updater->verify_download( false, $package, null, $hook_extra );
+}
+
+test(
+	'allekirjoitus: an update is installed only when its zip carries the maintainer\'s signature',
+	function () {
+		$updater = updater_setup();
+		$file    = update_download( $updater, PTV_TEST_PACKAGE, signature_fixture( 'release.sig' ) );
+		assert_same( true, is_string( $file ) && file_get_contents( $file ) === signature_fixture( 'package.bin' ), 'the downloaded zip is installed' );
+		assert_same( array( PTV_TEST_PACKAGE . '.sig' ), $GLOBALS['ptv_test_http_requests'] );
+		unlink( $file );
+
+		$before = glob( sys_get_temp_dir() . '/ptv-download-*' ) ?: array();
+		foreach ( array( 'other-key.sig', 'other-release.sig', 'other-plugin.sig', 'wrong-namespace.sig', null ) as $sig ) {
+			$result = update_download( $updater, PTV_TEST_PACKAGE, null === $sig ? null : signature_fixture( $sig ) );
+			assert_same( true, is_wp_error( $result ) && $result->get_error_code() === 'ptv_package_signature', (string) $sig );
+			assert_same( $before, glob( sys_get_temp_dir() . '/ptv-download-*' ) ?: array(), 'the refused zip is deleted' );
+		}
+
+		$release_09 = 'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.9.0/circleone-ptv.zip';
+		$result     = update_download( $updater, $release_09, signature_fixture( 'release.sig' ) );
+		assert_same( true, is_wp_error( $result ), 'the signed zip of v0.2.0 attached to v0.9.0' );
+		assert_same( $before, glob( sys_get_temp_dir() . '/ptv-download-*' ) ?: array(), 'is deleted' );
+
+		foreach ( array(
+			'https://example.test/circleone-ptv.zip',
+			'https://example.test/' . PTV_TEST_PACKAGE,
+			'https://github.com/CircleOneFI/circleone-ptv/archive/refs/tags/v0.2.0.zip',
+			'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.2.0/other.zip',
+			'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.2.0/sub/circleone-ptv.zip',
+		) as $package ) {
+			$GLOBALS['ptv_test_http_requests'] = array();
+			$result                            = update_download( $updater, $package, signature_fixture( 'release.sig' ), array( 'plugin' => PTV_TEST_PLUGIN_BASE ) );
+			assert_same( true, is_wp_error( $result ) && $result->get_error_code() === 'ptv_package_signature', 'a package of this plugin from anywhere but its releases: ' . $package );
+			assert_same( array(), $GLOBALS['ptv_test_http_requests'], 'is not even downloaded: ' . $package );
+			assert_same( $before, glob( sys_get_temp_dir() . '/ptv-download-*' ) ?: array(), 'nothing is left behind: ' . $package );
+		}
+
+		$GLOBALS['ptv_test_http_requests'] = array();
+		$result                            = update_download( $updater, 'https://github.com/CircleOneFI/circleone-ptv/releases/download/v0.2.0/notes.zip', signature_fixture( 'release.sig' ) );
+		assert_same( true, is_wp_error( $result ), 'any other file of this repository\'s releases' );
+		assert_same( array(), $GLOBALS['ptv_test_http_requests'] );
+	}
+);
+
+test(
+	'allekirjoitus: the packages of other plugins are left to WordPress',
+	function () {
+		$updater = updater_setup();
+		assert_same( false, update_download( $updater, 'https://downloads.wordpress.org/plugin/akismet.zip', null, array( 'plugin' => 'akismet/akismet.php' ) ) );
+		assert_same( false, update_download( $updater, 'https://github.com/CircleOneFI/circleone-datahub/releases/download/v0.2.0/circleone-datahub.zip', null, array( 'plugin' => 'circleone-datahub/circleone-datahub.php' ) ) );
+		assert_same( array(), $GLOBALS['ptv_test_http_requests'] );
+	}
+);
+
+test(
+	'allekirjoitus: the updater checks every download WordPress makes before it installs it',
+	function () {
+		$GLOBALS['ptv_test_added_filters'] = array();
+		$updater                           = updater_setup();
+		$updater->register();
+		assert_same( array( array( $updater, 'verify_download' ) ), $GLOBALS['ptv_test_added_filters']['upgrader_pre_download'] ?? array() );
 	}
 );

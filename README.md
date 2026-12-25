@@ -374,7 +374,7 @@ wp ptv status   # näyttää DeepL-kiintiön käytön
 
 Lokin voi lukea komennolla `wp ptv log --lines=100` tai Seravolla `tail -f /data/log/ptv-sync.log`.
 
-**Päivitykset**: lisäosa hakee päivitykset tämän repon GitHub-julkaisuista. Uusi versio näkyy WordPressin Päivitykset-sivulla samalla tavalla kuin muidenkin lisäosien päivitykset, ja sen voi asentaa sieltä. Lisäosa kysyy uusinta julkaisua GitHubin rajapinnasta silloin, kun WordPress tarkistaa päivitykset, ja pitää vastauksen muistissa tunnin. Päivitykset-sivun ”Tarkista uudelleen” tyhjentää muistin heti.
+**Päivitykset**: lisäosa hakee päivitykset tämän repon GitHub-julkaisuista. Uusi versio näkyy WordPressin Päivitykset-sivulla samalla tavalla kuin muidenkin lisäosien päivitykset, ja sen voi asentaa sieltä. Lisäosa kysyy uusinta julkaisua GitHubin rajapinnasta silloin, kun WordPress tarkistaa päivitykset, ja pitää vastauksen muistissa tunnin. Päivitykset-sivun ”Tarkista uudelleen” tyhjentää muistin heti. Lisäosa asentaa vain päivityksen, jonka zip on allekirjoitettu ylläpitäjän avaimella (ks. Uuden version julkaisu).
 
 ## Viite
 
@@ -465,9 +465,10 @@ includes/
   class-ptv-admin.php      asetussivu
   class-ptv-cli.php        WP-CLI-komennot
   class-ptv-logger.php     lokitiedosto
-  class-ptv-updater.php    päivitysten haku GitHub-julkaisuista
+  class-ptv-updater.php    päivitysten haku GitHub-julkaisuista ja allekirjoituksen tarkistus
 src/service/               lohkon lähdekoodi (block.json, edit.js, render.php)
 tests/                     PHP-testit ja WordPress-stubit
+bin/sign-release.sh        julkaisun allekirjoitus ja julkaisu (ks. Uuden version julkaisu)
 docs/adr/                  arkkitehtuuripäätökset
 GLOSSARY.md                sanasto
 ```
@@ -487,7 +488,17 @@ git tag v0.2.0
 git push origin main v0.2.0
 ```
 
-Tagi käynnistää julkaisun. Työnkulku tarkistaa, että tagi vastaa kaikkia viittä versionumeroa, ajaa testit, rakentaa lohkon ja zip-paketin ja julkaisee paketin GitHub-julkaisuna. Asennetut lisäosat löytävät uuden version seuraavassa päivitystarkistuksessa.
+4. Kun Release-työnkulku on valmis, allekirjoita ja julkaise:
+
+```bash
+bin/sign-release.sh v0.2.0
+```
+
+Tagi käynnistää julkaisun. Työnkulku tarkistaa, että tagi on `main`-haarassa ja vastaa kaikkia viittä versionumeroa, ajaa testit, rakentaa lohkon ja zip-paketin ja tekee niistä GitHub-julkaisun luonnoksen. Luonnosta ei tarjota sivustoille.
+
+Skripti tarkistaa, että julkaisu on luonnos ja että tagi on sama kuin GitHubiin työnnetty tagi `main`-haarassa. Se purkaa tagin tiedostot väliaikaiseen hakemistoon ja rakentaa zipin siellä samoin kuin työnkulku (`npm ci`, `npm run build`, `npm run plugin-zip`). Repon omaa `node_modules`- tai `build/`-hakemistoa ei käytetä. Luonnoksen zipin tiedostojen pitää olla `build/`-hakemiston ulkopuolella tavu tavulta samat, muuten skripti ei allekirjoita. `build/`-hakemiston erot skripti vain näyttää, koska työnkulku kääntää lohkon Linuxissa ja skripti Macissa, ja käännös eroaa. Skripti allekirjoittaa oman zipinsä samalla avaimella, jolla git allekirjoittaa commitit, tarkistaa allekirjoituksen tagin omalla `Ptv_Updater`-luokalla, korvaa luonnoksen zipin omallaan, liittää allekirjoituksen ja julkaisee julkaisun. Julkaistun zipin `build/`-hakemisto on siis käännetty ylläpitäjän koneella, ei CI:ssä. Asennetut lisäosat löytävät uuden version seuraavassa päivitystarkistuksessa.
+
+Lisäosa asentaa päivityksen vain, jos zipin allekirjoitus on tehty juuri tälle lisäosalle ja tälle julkaisulle avaimella, jonka julkinen osa on `Ptv_Updater::RELEASE_KEYS`-listassa. Vanhan version zipiä ei voi liittää uuteen julkaisuun, eikä toisen lisäosan allekirjoitus kelpaa, vaikka avain on sama. Allekirjoitus tarkistetaan ladatusta zipistä ennen asennusta. Pelkkä kirjoitusoikeus repoon ei siis riitä päivityksen julkaisemiseen sivustoille. Julkaistua julkaisua ei voi allekirjoittaa uudelleen, joten epäonnistunut julkaisu tehdään uudella versionumerolla.
 
 Julkaisun liitteenä on myös ohjelmistoluettelo (SBOM) kahdessa muodossa: `sbom-cyclonedx.json` (CycloneDX) ja `sbom-spdx.json` (SPDX). Ne tehdään npm:n omalla `npm sbom` -komennolla lukitustiedostosta, joten ne kattavat lohkon käännöstyökalut ja niiden riippuvuudet. Lisäosan PHP-koodi ei lataa mitään ulkopuolisia kirjastoja.
 
