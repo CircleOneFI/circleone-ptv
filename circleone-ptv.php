@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       CircleOne PTV-palvelut
  * Description:       Hakee Suomi.fi-palvelutietovarannon (PTV, rajapintaversio 12) palvelut WordPressiin ja tarjoaa lohkon palvelun tietojen näyttämiseen.
- * Version:           0.5.0
+ * Version:           0.5.1
  * Requires at least: 7.2
  * Requires PHP:      8.4
  * Author:            CircleOne
@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CIRCLEONE_PTV_VERSION', '0.5.0' );
+define( 'CIRCLEONE_PTV_VERSION', '0.5.1' );
 define( 'CIRCLEONE_PTV_FILE', __FILE__ );
 define( 'CIRCLEONE_PTV_DIR', __DIR__ );
 define( 'CIRCLEONE_PTV_URL', plugin_dir_url( __FILE__ ) );

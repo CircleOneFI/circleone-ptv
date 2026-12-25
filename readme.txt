@@ -4,13 +4,16 @@ Tags: ptv, palvelutietovaranto, suomi.fi, blocks
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.5.0
+Stable tag: 0.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Tuo Suomi.fi-palvelutietovarannon (PTV) palvelut sivustolle ja näyttää palvelun tiedot lohkona asiointikanavineen.
 
 == Changelog ==
+
+= 0.5.1 =
+* An update is offered with a "circleone-signed:" address that only this plugin's own signature check can download. If the plugin is not loaded when the update is installed (deactivated, not network active on a site of a network, wp --skip-plugins), the update fails instead of being installed unchecked.
 
 = 0.5.0 =
 * Updates are installed only when their zip carries the maintainer's signature for that release, checked over the downloaded file before WordPress installs it. A release without a signature is not offered, and the zip of an older release attached to a newer one is refused.
