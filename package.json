@@ -38,6 +38,6 @@
 		"@wordpress/scripts": "^38.0.1"
 	},
 	"dependencies": {
-		"@wordpress/icons": "^21.2.0"
+		"@wordpress/icons": "^21.2.1"
 	}
 }
