@@ -34,14 +34,18 @@ if [ "$commit" != "$remote" ] || ! git merge-base --is-ancestor "$commit" main; 
 	exit 1
 fi
 
+# Dependency code runs in this build: give it no signing agent, no tokens and
+# not the real home directory (npm keeps its cache), and run no install scripts.
+mkdir "$work/home"
+build_env=( env -i "PATH=$PATH" "HOME=$work/home" "npm_config_cache=$HOME/.npm" "LANG=${LANG:-C}" )
 # The tag's files only: the repository's own node_modules and build/ are not used.
 mkdir "$work/src"
 git archive "$tag" | tar -x -C "$work/src"
 (
 	cd "$work/src"
-	npm ci --no-audit --no-fund
-	npm run build
-	npm run plugin-zip
+	"${build_env[@]}" npm ci --ignore-scripts --no-audit --no-fund
+	"${build_env[@]}" npm run build
+	"${build_env[@]}" npm run plugin-zip
 )
 cp "$work/src/$slug.zip" "$work/local.zip"
 
