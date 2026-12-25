@@ -47,6 +47,16 @@ final class Ptv_Updater {
 	public const SIGNATURE_NAMESPACE = 'circleone-ptv-release';
 
 	/**
+	 * Offered packages are "circleone-signed:<zip address>". Only
+	 * verify_download() fetches such a package. Where this plugin is not
+	 * loaded when the update is installed (deactivated after the check, a
+	 * site of a network where it is not network active, wp --skip-plugins),
+	 * WordPress's download_url() refuses the address, so the update fails
+	 * instead of being installed unchecked.
+	 */
+	public const SIGNED_PACKAGE = 'circleone-signed:';
+
+	/**
 	 * @param string   $plugin_file Absolute path of the plugin's main file.
 	 * @param string   $repo        Repository as "owner/name".
 	 * @param string[] $keys        Trusted public keys (RELEASE_KEYS; tests give their own).
@@ -230,7 +240,7 @@ final class Ptv_Updater {
 
 		return array(
 			'version'   => $version,
-			'package'   => $package,
+			'package'   => self::SIGNED_PACKAGE . $package,
 			'url'       => 'https://github.com/' . $this->repo,
 			'notes'     => (string) ( $data['body'] ?? '' ),
 			'published' => (string) ( $data['published_at'] ?? '' ),
@@ -266,11 +276,14 @@ final class Ptv_Updater {
 	 * for that release; anything else is left to WordPress.
 	 *
 	 * @param mixed  $reply      False, or what an earlier filter answered.
-	 * @param string $package    Address of the zip.
+	 * @param string $package    Address of the zip, SIGNED_PACKAGE in front when this plugin offered it.
 	 * @param mixed  $upgrader   The WP_Upgrader instance.
 	 * @param array  $hook_extra Which plugin is being updated, when known.
 	 */
 	public function verify_download( mixed $reply, string $package, mixed $upgrader = null, array $hook_extra = array() ): mixed {
+		if ( str_starts_with( $package, self::SIGNED_PACKAGE ) ) {
+			$package = substr( $package, strlen( self::SIGNED_PACKAGE ) );
+		}
 		$ours   = 'https://github.com/' . $this->repo . '/releases/download/';
 		$plugin = plugin_basename( $this->plugin_file ) === ( $hook_extra['plugin'] ?? '' );
 		if ( false !== $reply || ( ! $plugin && 0 !== strncasecmp( $package, $ours, strlen( $ours ) ) ) ) {

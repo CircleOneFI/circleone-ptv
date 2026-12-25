@@ -9,9 +9,9 @@
 # zip here from the tag, exactly as the workflow does (npm ci, npm run build,
 # npm run plugin-zip, in a temporary folder), signs that zip, never bytes
 # from GitHub, and replaces the draft's zip with it. The draft's zip must
-# hold the same files byte for byte outside build/; the compiled block in
-# build/ differs between the workflow's Linux and this computer, so its
-# differences are only shown.
+# hold the same files byte for byte, the compiled block in build/ included:
+# the signature says that the maintainer's build of the tag equals the
+# workflow's.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,22 +50,13 @@ git archive "$tag" | tar -x -C "$work/src"
 cp "$work/src/$slug.zip" "$work/local.zip"
 
 gh release download "$tag" --repo "$repo" --pattern "$slug.zip" --dir "$work/release"
-mkdir "$work/released" "$work/local" "$work/released-build" "$work/local-build"
+mkdir "$work/released" "$work/local"
 unzip -q "$work/release/$slug.zip" -d "$work/released"
 unzip -q "$work/local.zip" -d "$work/local"
-for side in released local; do
-	if [ -d "$work/$side/$slug/build" ]; then
-		mv "$work/$side/$slug/build" "$work/$side-build/build"
-	fi
-done
 if ! diff -r "$work/released" "$work/local" >/dev/null; then
-	echo "Outside build/, the zip of the draft release differs from $tag built here. Not signed:" >&2
+	echo "The zip of the draft release differs from $tag built here. Not signed:" >&2
 	diff -rq "$work/released" "$work/local" | sed "s#$work/released/#workflow: #g; s#$work/local/#here: #g" >&2 || true
 	exit 1
-fi
-if ! diff -r "$work/released-build" "$work/local-build" >/dev/null; then
-	echo "build/ differs from the workflow's (expected: it was compiled on another system). The zip built here is the one signed:"
-	diff -rq "$work/released-build" "$work/local-build" | sed "s#$work/released-build/#workflow: #g; s#$work/local-build/#here: #g" || true
 fi
 
 key="$(git config --get user.signingkey)"

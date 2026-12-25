@@ -405,6 +405,9 @@ function wp_remote_get( $url, $args = array() ) {
 $GLOBALS['ptv_test_downloads'] = array(); // url => body that download_url() saves
 /** Like WordPress: the body of the address in a temporary file, or a WP_Error. */
 function download_url( $url, $timeout = 300 ) {
+	if ( 1 !== preg_match( '#^https?://#i', (string) $url ) ) {
+		return new WP_Error( 'http_request_failed', 'A valid URL was not provided.' ); // as wp_safe_remote_get()
+	}
 	if ( ! isset( $GLOBALS['ptv_test_downloads'][ $url ] ) ) {
 		return new WP_Error( 'http_404', 'Not Found' );
 	}

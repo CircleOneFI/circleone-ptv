@@ -56,7 +56,7 @@ test(
 		$update = $updater->check( false, array(), PTV_TEST_PLUGIN_BASE );
 
 		assert_same( '0.2.0', $update['version'] );
-		assert_same( PTV_TEST_PACKAGE, $update['package'] );
+		assert_same( 'circleone-signed:' . PTV_TEST_PACKAGE, $update['package'], 'only this plugin\'s download filter can fetch it' );
 		assert_same( 'circleone-ptv', $update['slug'] );
 		assert_same( 'https://github.com/CircleOneFI/circleone-ptv', $update['url'] );
 		assert_same( array( 'https://api.github.com/repos/CircleOneFI/circleone-ptv/releases/latest' ), $GLOBALS['ptv_test_http_requests'] );
@@ -272,7 +272,7 @@ test(
 
 		assert_same( 'CircleOne PTV-palvelut', $info->name );
 		assert_same( '0.2.0', $info->version );
-		assert_same( PTV_TEST_PACKAGE, $info->download_link );
+		assert_same( 'circleone-signed:' . PTV_TEST_PACKAGE, $info->download_link );
 		assert_same( '8.4', $info->requires_php );
 		assert_same( '<p>Korjattu &lt;synkronointi&gt;.</p>', $info->sections['changelog'] );
 		assert_same( '<p>Hakee &lt;PTV:n&gt; palvelut.</p>', $info->sections['description'] );
@@ -385,7 +385,7 @@ test(
 
 /** WordPress downloads the package of an update through upgrader_pre_download first. */
 function update_download( Ptv_Updater $updater, string $package, ?string $signature = null, array $hook_extra = array() ): mixed {
-	$GLOBALS['ptv_test_downloads'] = array( $package => signature_fixture( 'package.bin' ) );
+	$GLOBALS['ptv_test_downloads'] = array( (string) preg_replace( '#^circleone-signed:#', '', $package ) => signature_fixture( 'package.bin' ) );
 	$GLOBALS['ptv_test_http']      = null === $signature ? array(
 		array(
 			'response' => array( 'code' => 404 ),
@@ -404,7 +404,7 @@ test(
 	'allekirjoitus: an update is installed only when its zip carries the maintainer\'s signature',
 	function () {
 		$updater = updater_setup();
-		$file    = update_download( $updater, PTV_TEST_PACKAGE, signature_fixture( 'release.sig' ) );
+		$file    = update_download( $updater, 'circleone-signed:' . PTV_TEST_PACKAGE, signature_fixture( 'release.sig' ) );
 		assert_same( true, is_string( $file ) && file_get_contents( $file ) === signature_fixture( 'package.bin' ), 'the downloaded zip is installed' );
 		assert_same( array( PTV_TEST_PACKAGE . '.sig' ), $GLOBALS['ptv_test_http_requests'] );
 		unlink( $file );
@@ -459,5 +459,22 @@ test(
 		$updater                           = updater_setup();
 		$updater->register();
 		assert_same( array( array( $updater, 'verify_download' ) ), $GLOBALS['ptv_test_added_filters']['upgrader_pre_download'] ?? array() );
+	}
+);
+
+test(
+	'allekirjoitus: without this plugin\'s download filter WordPress cannot fetch the offered package',
+	function () {
+		$updater = updater_setup( release_response() );
+		$package = $updater->check( false, array(), PTV_TEST_PLUGIN_BASE )['package'];
+		// A deactivated plugin, a site of a network where it is not network active, wp --skip-plugins:
+		// WordPress then downloads the package itself, and download_url() takes only web addresses.
+		// Both addresses would answer: only the scheme stops the download.
+		$GLOBALS['ptv_test_downloads'] = array(
+			PTV_TEST_PACKAGE => signature_fixture( 'package.bin' ),
+			$package         => signature_fixture( 'package.bin' ),
+		);
+		assert_same( true, is_wp_error( download_url( $package ) ) );
+		assert_same( false, file_exists( $package ), 'nor is it a local file' );
 	}
 );
