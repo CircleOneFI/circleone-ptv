@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Run WP-CLI against the Local (localwp.com) site "PTV" at ptv.local using
-# Local's own PHP and MySQL binaries. Usage: scripts/local-wp.sh plugin list
+# Run WP-CLI against the Local (localwp.com) site "WordPress Lisäosat"
+# (wordpress-lisosat.local) using Local's own PHP and MySQL binaries. Usage: scripts/local-wp.sh plugin list
 #
 # The PHP build is read from the site's own php.ini, so the script keeps
 # working when Local updates PHP. The site must be running in Local.
 set -euo pipefail
-SITE_ID="VPCnbiMYr"
-SITE_ROOT="$HOME/Wordpress/ptv/app/public"
+SITE_ID="VPJvnsixZ"
+SITE_ROOT="$HOME/Wordpress/wordpress-lisaosat/app/public"
 LOCAL="$HOME/Library/Application Support/Local"
 RUN="$LOCAL/run/$SITE_ID"
 SERVICES="$LOCAL/lightning-services"
 
 if [ ! -S "$RUN/mysql/mysqld.sock" ]; then
-	echo "The PTV site is not running. Start it in Local and try again." >&2
+	echo "The WordPress Lisäosat site is not running. Start it in Local and try again." >&2
 	exit 1
 fi
 

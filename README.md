@@ -473,7 +473,7 @@ docs/adr/                  arkkitehtuuripäätökset
 GLOSSARY.md                sanasto
 ```
 
-Kehityssivusto on Local-sovelluksen sivusto **PTV** (`http://ptv.local`). Lisäosa on symlinkattu sen `wp-content/plugins`-hakemistoon, ja WP-CLI ajetaan Localin binääreillä: `scripts/local-wp.sh ptv status`.
+Kehityssivusto on Local-sovelluksen sivusto **WordPress Lisäosat** (`http://wordpress-lisosat.local`). Lisäosa on symlinkattu sen `wp-content/plugins`-hakemistoon, ja WP-CLI ajetaan Localin binääreillä: `scripts/local-wp.sh ptv status`.
 
 Päätökset kirjataan ADR-tiedostoihin hakemistoon `docs/adr/`, ja sanasto on tiedostossa `GLOSSARY.md`. Molemmat syntyvät suunnittelukeskusteluissa (`/grill-with-docs`).
 
