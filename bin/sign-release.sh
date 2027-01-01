@@ -12,6 +12,9 @@
 # hold the same files byte for byte, the compiled block in build/ included:
 # the signature says that the maintainer's build of the tag equals the
 # workflow's.
+#
+# After publishing it removes all but the three newest releases: sites take
+# only the latest one, and the tags of the removed ones stay.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -83,3 +86,20 @@ fi
 gh release upload "$tag" "$work/upload/$slug.zip" "$work/upload/$slug.zip.sig" --repo "$repo" --clobber
 gh release edit "$tag" --repo "$repo" --draft=false --latest
 echo "Published $tag with its signature."
+
+# Only the newest releases stay downloadable: sites take the latest one alone.
+# The tags of the removed releases stay, so any version can be built again.
+# The release is published by now, so a failure here is reported, not fatal.
+keep=3
+if old_tags="$(gh release list --repo "$repo" --exclude-drafts --limit 100 --json tagName,publishedAt --jq "sort_by(.publishedAt) | reverse | .[$keep:][].tagName")"; then
+	while IFS= read -r old_tag; do
+		[ -n "$old_tag" ] || continue
+		if gh release delete "$old_tag" --repo "$repo" --yes </dev/null; then
+			echo "Removed the old release $old_tag: its tag stays."
+		else
+			echo "Could not remove the old release $old_tag." >&2
+		fi
+	done <<< "$old_tags"
+else
+	echo "Could not list the releases to remove the old ones." >&2
+fi
